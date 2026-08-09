@@ -1,86 +1,79 @@
 # 3813ICT Full Stack Development
 ## Assignment Phase 1
 
-**Student Name:** [Your Name]  
+**Student Name:** Anna Seby  
 **Student Number:** [Your Student Number]  
-**Workshop Time:** [Your Workshop Time]  
 
 ---
 
 # 1. Project Overview
 
-The BetterCampus Chat Application is a full stack chat system developed for the 3813ICT Full Stack Development assignment.
+BetterCampus Chat is my Phase 1 project for 3813ICT. The goal is to build a campus-style chat app where users can sign up, log in, join groups, and chat in group channels.
 
-The application will allow users to register, log in, join groups, access chat rooms, communicate with other users, and perform actions based on their permission level.
-
-The system will support three main user roles:
+The app has three user roles:
 
 - Regular User
 - Group Administrator
 - Super Administrator
 
-The final application will use the MEAN stack:
+The final version of this project is planned around the MEAN stack:
 
 - MongoDB
 - Express
 - Angular
 - Node.js
 
-Socket.IO will be used in Phase 2 for real-time communication.
+Real-time messaging with Socket.IO is planned for Phase 2.
 
-For Phase 1, the main focus is on the frontend user interface, basic authentication, user administration, group and channel administration, and persistent server-side JSON storage.
+For Phase 1, my focus is:
+
+- Building the frontend structure in Angular
+- Setting up basic login/auth flow
+- Supporting user, group, and channel management features
+- Storing data persistently in server-side JSON files
 
 ---
 
 # 2. Git Strategy
 
-Git and GitHub will be used throughout the development of the application.
+I am using Git and GitHub to track progress through the whole assignment. The repository is private and shared with teaching staff.
 
-The repository will be kept private and shared with the teaching staff member.
+My Git approach is:
 
-The Git strategy for this project will include:
+- Commit often in small, meaningful steps
+- Use clear commit messages
+- Push regularly to avoid losing work
+- Keep history readable so development progress is easy to follow
 
-- Frequent commits throughout the development period.
-- Descriptive commit messages.
-- Commits after completing meaningful development tasks.
-- Regular pushes to the remote GitHub repository.
-- Use of Git history to show the development process.
-- Avoiding large amounts of development being placed into a single commit.
-
-Examples of commit messages include:
+Examples of commit messages:
 
 - Initial Angular project setup
 - Add initial Express server
 - Add initial server JSON data structure
 - Add initial Phase 1 documentation
-- Add user data model
-- Add group data model
-- Add login interface
-- Implement local storage session handling
-- Add user administration routes
 
 ---
 
 # 3. Functional Requirements
 
-This section will contain the elicited functional requirements and assumptions for the application.
+This section will be updated with the project requirements and assumptions as development continues.
 
-The requirements will be based on:
+Requirements are based on:
 
 - Assignment specification
 - Client briefing
 - Lecturer announcements
 - Specification updates
 
-A complete requirements table will be added during the requirements analysis stage.
+A full requirements table will be added during requirements analysis.
 
 ---
 
 # 4. Data Structures
 
-This section will document the data structures used by the application.
+This section documents the key data structures used by the system.
 
-The main structures will include:
+Main structures:
 
 - Users
 - Groups
@@ -88,28 +81,28 @@ The main structures will include:
 - Requests
 - Audit logs
 
-The fields for each structure will be documented once the application models are designed.
+Field-level details will be expanded as models are finalized.
 
 ---
 
 # 5. Angular Architecture
 
-This section will document the proposed Angular architecture, including:
+This section will describe the planned Angular architecture, including:
 
 - Components
 - Services
 - Models
 - Routes
 
-The architecture will be planned before the full user interface implementation.
+The architecture design will be finalized before full UI implementation.
 
 ---
 
 # 6. REST API
 
-This section will document the proposed server-side endpoints.
+This section will document proposed backend endpoints.
 
-Each endpoint will include:
+Each endpoint entry will include:
 
 - HTTP method
 - Route
@@ -122,9 +115,9 @@ Each endpoint will include:
 
 # 7. Design Documents
 
-Responsive design documents and wireframes will be stored in the `design` directory.
+Responsive wireframes and design documents will be stored in the design folder.
 
-The design documents will include layouts for:
+Planned screens include:
 
 - Login
 - Registration
@@ -137,4 +130,4 @@ The design documents will include layouts for:
 - User profile
 - Requests
 
-Both desktop and mobile layouts will be considered.
+Both desktop and mobile layouts will be prepared.
