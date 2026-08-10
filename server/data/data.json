@@ -9,6 +9,26 @@
       "age": 30,
       "role": "superAdmin",
       "banned": false
+    },
+    {
+      "id": 2,
+      "email": "user1@bettercampus.com",
+      "password": "user123",
+      "firstName": "Regular",
+      "lastName": "User",
+      "age": 22,
+      "role": "user",
+      "banned": false
+    },
+    {
+      "id": 3,
+      "email": "younguser@bettercampus.com",
+      "password": "user123",
+      "firstName": "Young",
+      "lastName": "User",
+      "age": 14,
+      "role": "user",
+      "banned": false
     }
   ],
   "groups": [],
