@@ -96,15 +96,32 @@ Current model documented so far: User.
 
 This matches the current user structure in server/data/data.json.
 
+AuditLog fields:
+
+| Field | Type | Use |
+|---|---|---|
+| id | number | Unique ID for each log record. |
+| type | string | Log event category (for example request or update). |
+| message | string | Short description of what happened. |
+| userId | number | User connected to the logged action. |
+| createdAt | string | Date/time string for when the event happened. |
+
 ---
 
 # 5. Angular Architecture
 
-Current Angular structure:
+Current basic page component structure:
 
-- Root component files in src/app
-- App configuration and routes
-- More components/services will be added in later parts
+- Login component: placeholder page for user sign-in screen.
+- Register component: placeholder page for new user sign-up screen.
+- Dashboard component: placeholder page for main user landing area.
+- Profile component: placeholder page for user profile screen.
+- Groups component: placeholder page for group-related screens.
+- Group Admin component: placeholder page for group administration screen.
+- Super Admin component: placeholder page for super admin management screen.
+- Chat Room component: placeholder page for chat interface screen.
+
+These are basic standalone page components only, and detailed functionality will be added in later parts.
 
 ---
 
