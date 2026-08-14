@@ -121,7 +121,26 @@ Current basic page component structure:
 - Super Admin component: placeholder page for super admin management screen.
 - Chat Room component: placeholder page for chat interface screen.
 
-These are basic standalone page components only, and detailed functionality will be added in later parts.
+Route table:
+
+| Route | Component | Purpose |
+|---|---|---|
+| /login | LoginPage | Sign-in page placeholder. |
+| /register | RegisterPage | Registration page placeholder. |
+| /dashboard | DashboardPage | Main interactive dashboard. |
+| /dashboard-basic | DashboardBasicPage | Basic dashboard placeholder. |
+| /profile | ProfilePage | Profile page placeholder. |
+| /groups | GroupsPage | Groups page placeholder. |
+| /group-admin | GroupAdminBasicPage | Group admin placeholder page. |
+| /group-admin/:groupId | GroupAdminPage | Group administration for a specific group. |
+| /request-group | RequestGroupPage | New group request form. |
+| /admin/group-requests | AdminGroupRequestsPage | Super admin review page for group requests. |
+| /super-admin | SuperAdminPage | Super admin page placeholder. |
+| /chat-room | ChatRoomPage | Chat room page placeholder. |
+| / | Redirect to /login | Default app entry. |
+| /** | Redirect to /login | Fallback for unknown routes. |
+
+These are basic standalone page components and simple routes only. Detailed functionality will be added later.
 
 ---
 
