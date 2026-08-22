@@ -3,7 +3,7 @@
 
 **Student Name:** Anna Seby  
 **Student Number:** s5395868  
-**Workshop Time:** To be confirmed  
+ 
 
 ---
 
@@ -202,8 +202,7 @@ Additional endpoints will be added in later parts.
 
 Starter responsive wireframes are stored in the design folder:
 
-- Desktop: [login](design/desktop/login.svg), [register](design/desktop/register.svg), [dashboard](design/desktop/dashboard.svg), [groups](design/desktop/groups.svg), [chat room](design/desktop/chat-room.svg), [group admin](design/desktop/group-admin.svg), and [super admin](design/desktop/super-admin.svg).
-- Mobile: [login](design/mobile/login-mobile.svg), [register](design/mobile/register-mobile.svg), [dashboard](design/mobile/dashboard-mobile.svg), and [chat room](design/mobile/chat-room-mobile.svg).
+- Desktop: [wireframes 1](design/desktop/BetterCampus_All_Wireframes_1.jpg) and [wireframes 2](design/desktop/BetterCampus_All_Wireframes_2.jpg).
 - Storyboard: [main user flow](design/storyboards/user-flow.svg).
 
-The desktop and mobile wireframes support responsive planning. The storyboard shows navigation between the main screens. Implementation should generally follow these designs, which may be updated during development if required.
+The desktop wireframe supports planning for the main screens. The storyboard shows navigation between the main screens. Implementation should generally follow these designs, which may be updated during development if required.

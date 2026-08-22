@@ -15,125 +15,222 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
-    <main class="page">
-      <h1>User Dashboard</h1>
-
-      <p *ngIf="loggedInUser" class="welcome-message">Welcome, {{ loggedInUser.firstName }}</p>
-      <button type="button" (click)="logout()">Logout</button>
-
-      <section class="card">
-        <label for="userSelect">Current User</label>
-        <select id="userSelect" [(ngModel)]="selectedUserId" (ngModelChange)="onUserChange()">
-          <option *ngFor="let user of users" [ngValue]="user.id">
-            {{ user.firstName }} {{ user.lastName }} ({{ user.role }})
-          </option>
-        </select>
-      </section>
-
-      <section class="actions">
-        <button (click)="activeView = 'discover'; loadDiscover()">Discover Groups</button>
-        <button (click)="activeView = 'myGroups'; loadMyGroups()">My Groups</button>
-        <button (click)="activeView = 'myRequests'; loadMyRequests()">My Requests</button>
-        <a routerLink="/groups">Groups</a>
-        <a routerLink="/profile">Profile</a>
-        <a routerLink="/request-group">Request New Group</a>
-        <a *ngIf="loggedInUser?.role === 'groupAdmin'" routerLink="/group-admin">
-          Group Administration
-        </a>
-        <a *ngIf="loggedInUser?.role === 'superAdmin'" routerLink="/super-admin">
-          Super Administration
-        </a>
-        <a *ngIf="loggedInUser?.role === 'superAdmin'" routerLink="/admin/group-requests">
-          Manage Group Requests
-        </a>
-      </section>
-
-      <p *ngIf="message" class="message">{{ message }}</p>
-
-      <section *ngIf="activeView === 'discover'" class="card">
-        <h2>Discover Groups</h2>
-        <div *ngFor="let group of groups" class="group-card">
-          <h3>{{ group.name }}</h3>
-          <p>{{ group.description }}</p>
-          <p>Minimum Age: {{ group.minimumAge }}</p>
-          <p>Theme: {{ group.themeColor }}</p>
-          <button (click)="requestJoin(group.id)">Request to Join</button>
-          <a
-            *ngIf="currentUser && group.adminIds.includes(currentUser.id)"
-            [routerLink]="['/group-admin', group.id]"
-          >
-            Manage Group
-          </a>
+    <main class="dashboard-shell">
+      <header class="topbar">
+        <a class="wordmark" routerLink="/dashboard">BetterCampus</a>
+        <div class="account-tools">
+          <button class="icon-button" type="button" aria-label="Notifications">&#x25CB;</button>
+          <span class="avatar" aria-hidden="true">{{ loggedInUser?.firstName?.charAt(0) || 'U' }}</span>
+          <span>{{ loggedInUser?.firstName || 'User' }}</span>
         </div>
-      </section>
+      </header>
 
-      <section *ngIf="activeView === 'myGroups'" class="card">
-        <h2>My Groups</h2>
-        <div *ngIf="myGroups.length === 0">No group memberships yet.</div>
-        <div *ngFor="let group of myGroups" class="group-card">
-          <h3>{{ group.name }}</h3>
-          <p>{{ group.description }}</p>
-          <a
-            *ngIf="currentUser && group.adminIds.includes(currentUser.id)"
-            [routerLink]="['/group-admin', group.id]"
-          >
-            Manage Group
-          </a>
-        </div>
-      </section>
+      <div class="workspace">
+        <nav class="sidebar" aria-label="Main navigation">
+          <a class="active" routerLink="/dashboard">Dashboard</a>
+          <a routerLink="/groups">Groups</a>
+          <a routerLink="/dashboard" (click)="activeView = 'myRequests'; loadMyRequests()">Requests</a>
+          <a routerLink="/profile">Profile</a>
+          <a href="#" (click)="$event.preventDefault(); logout()">Logout</a>
+        </nav>
 
-      <section *ngIf="activeView === 'myRequests'" class="card">
-        <h2>My Requests</h2>
-        <div *ngIf="myRequests.length === 0">No requests submitted yet.</div>
-        <div *ngFor="let request of myRequests" class="request-card">
-          <p>Type: {{ request.type }}</p>
-          <p>Status: {{ request.status }}</p>
-          <p *ngIf="request.groupId">Group ID: {{ request.groupId }}</p>
-          <p *ngIf="request.proposedName">Requested Group: {{ request.proposedName }}</p>
-          <p *ngIf="request.rejectionReason">Reason: {{ request.rejectionReason }}</p>
-        </div>
-      </section>
+        <section class="dashboard-content">
+          <div class="content-heading">
+            <h1>Welcome, {{ loggedInUser?.firstName || 'User' }}!</h1>
+            <p>Role: {{ loggedInUser?.role || 'User' }}</p>
+          </div>
+
+          <p *ngIf="message" class="message">{{ message }}</p>
+
+          <div class="content-grid">
+            <div class="group-content">
+              <section class="group-section">
+                <div class="section-heading"><h2>My Groups</h2><a routerLink="/groups">View all</a></div>
+                <div class="group-grid">
+                  <article *ngFor="let group of myGroups.slice(0, 2)" class="group-card">
+                    <div class="group-image" aria-hidden="true"></div>
+                    <div><h3>{{ group.name }}</h3><p>{{ group.description }}</p><small>Members: {{ group.memberIds.length }}</small></div>
+                  </article>
+                  <p *ngIf="myGroups.length === 0" class="empty-state">You are not a member of any groups yet.</p>
+                </div>
+              </section>
+
+              <section class="group-section">
+                <div class="section-heading"><h2>Available Groups</h2><a routerLink="/groups">Browse all</a></div>
+                <div class="group-grid">
+                  <article *ngFor="let group of groups.slice(0, 2)" class="group-card">
+                    <div class="group-image" aria-hidden="true"></div>
+                    <div><h3>{{ group.name }}</h3><p>{{ group.description }}</p><small>Members: {{ group.memberIds.length }}</small></div>
+                  </article>
+                </div>
+              </section>
+            </div>
+
+            <aside class="quick-actions">
+              <h2>Quick Actions</h2>
+              <a routerLink="/groups">View My Groups</a>
+              <a routerLink="/groups">Browse Groups</a>
+              <a routerLink="/dashboard" (click)="activeView = 'myRequests'; loadMyRequests()">Pending Requests</a>
+            </aside>
+          </div>
+        </section>
+      </div>
     </main>
   `,
   styles: [
     `
-      .page {
-        max-width: 900px;
-        margin: 2rem auto;
-        padding: 0 1rem;
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      .dashboard-shell {
+        min-height: 100vh;
+        color: #111;
+        background: #fff;
       }
-      .card {
-        border: 1px solid #ddd;
-        padding: 1rem;
-        margin-bottom: 1rem;
-        border-radius: 8px;
-      }
-      .actions {
+      .topbar {
+        height: 60px;
         display: flex;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        margin-bottom: 1rem;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 3.2%;
+        border: 1px solid #222;
+        box-sizing: border-box;
       }
-      .actions a,
-      .actions button {
-        padding: 0.4rem 0.75rem;
-      }
-      .group-card,
-      .request-card {
-        border-top: 1px solid #e6e6e6;
-        padding-top: 0.75rem;
-        margin-top: 0.75rem;
-      }
-      .message {
-        color: #1f2937;
-      }
-      .welcome-message {
-        color: #1f2937;
+      .wordmark {
+        color: inherit;
+        text-decoration: none;
+        font-size: 1.25rem;
         font-weight: 600;
       }
-      select {
-        margin-left: 0.75rem;
+      .account-tools {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .icon-button {
+        border: 0;
+        background: transparent;
+        font-size: 1.8rem;
+        cursor: pointer;
+      }
+      .avatar {
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border: 1px solid #222;
+        border-radius: 50%;
+        font-size: 0.85rem;
+      }
+      .workspace {
+        display: grid;
+        grid-template-columns: 185px 1fr;
+        min-height: calc(100vh - 60px);
+      }
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: 1rem 0.5rem;
+        border-left: 1px solid #222;
+        border-right: 1px solid #222;
+      }
+      .sidebar a {
+        padding: 0.8rem 1rem;
+        color: inherit;
+        text-decoration: none;
+      }
+      .sidebar a.active,
+      .sidebar a:hover {
+        background: #e8e8e8;
+      }
+      .dashboard-content {
+        padding: 1.8rem 2.5%;
+      }
+      .content-heading h1 {
+        margin: 0;
+        font-size: 2rem;
+      }
+      .content-heading p {
+        margin: 0.45rem 0 2rem;
+      }
+      .content-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 195px;
+        gap: 2rem;
+      }
+      .section-heading {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      h2 {
+        margin: 0 0 0.8rem;
+        font-size: 1.1rem;
+      }
+      .section-heading a {
+        color: #111;
+        font-size: 0.8rem;
+      }
+      .group-section + .group-section {
+        margin-top: 2rem;
+      }
+      .group-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.85rem;
+      }
+      .group-card {
+        display: grid;
+        grid-template-columns: 68px 1fr;
+        gap: 0.85rem;
+        min-height: 124px;
+        padding: 0.8rem;
+        border: 1px solid #777;
+        box-sizing: border-box;
+      }
+      .group-image {
+        width: 56px;
+        height: 56px;
+        border: 1px solid #777;
+        background: linear-gradient(45deg, transparent 48%, #999 49%, transparent 51%), linear-gradient(-45deg, transparent 48%, #999 49%, transparent 51%);
+      }
+      .group-card h3 {
+        margin: 0 0 0.35rem;
+        font-size: 1rem;
+      }
+      .group-card p {
+        margin: 0 0 0.85rem;
+        font-size: 0.76rem;
+        line-height: 1.4;
+      }
+      .group-card small {
+        font-size: 0.7rem;
+      }
+      .quick-actions {
+        border: 1px solid #777;
+        padding: 1rem;
+        align-self: start;
+      }
+      .quick-actions a {
+        display: block;
+        margin-top: 0.9rem;
+        padding: 0.85rem 0.7rem;
+        border: 1px solid #777;
+        color: #111;
+        text-align: center;
+        text-decoration: none;
+        font-size: 0.8rem;
+      }
+      .quick-actions a:hover {
+        background: #e8e8e8;
+      }
+      .empty-state,
+      .message {
+        grid-column: 1 / -1;
+      }
+      @media (max-width: 760px) {
+        .workspace { grid-template-columns: 1fr; }
+        .sidebar { flex-direction: row; overflow-x: auto; border-bottom: 1px solid #222; }
+        .content-grid, .group-grid { grid-template-columns: 1fr; }
+        .quick-actions { order: -1; }
       }
     `,
   ],

@@ -10,26 +10,31 @@ import { ApiService } from '../../services/api.service';
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
     <main class="login-page">
-      <section class="login-card">
+      <section class="brand-panel" aria-label="BetterCampus introduction">
+        <div class="graduation-cap" aria-hidden="true"><span></span></div>
         <h1>BetterCampus</h1>
-        <h2>Login</h2>
-        <p class="subtitle">Sign in to continue.</p>
+        <p>Learn. Connect. Grow.</p>
+      </section>
 
-        <form class="login-form" (ngSubmit)="login()">
-          <label for="email">Email</label>
-          <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="Enter your email" />
+      <section class="login-panel">
+        <div class="login-content">
+          <h2>Welcome Back!</h2>
+          <p class="subtitle">Sign in to continue</p>
 
-          <label for="password">Password</label>
-          <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="Enter your password" />
+          <form class="login-form" (ngSubmit)="login()">
+            <label for="email">Email Address</label>
+            <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="Email Address" />
 
-          <button type="submit">Login</button>
-          <p *ngIf="errorMessage" class="error-message">{{ errorMessage }}</p>
-        </form>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="Password" />
 
-        <p class="register-link">
-          Need an account?
-          <a routerLink="/register">Register</a>
-        </p>
+            <a class="forgot-link" href="#">Forgot password?</a>
+            <button type="submit">Login</button>
+            <p *ngIf="errorMessage" class="error-message">{{ errorMessage }}</p>
+          </form>
+
+          <p class="register-link">Don't have an account? <a routerLink="/register">Register</a></p>
+        </div>
       </section>
     </main>
   `,
@@ -38,30 +43,83 @@ import { ApiService } from '../../services/api.service';
       .login-page {
         min-height: 100vh;
         display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 1.5rem;
-        background: #f4f6f8;
+        background: #ffffff;
       }
 
-      .login-card {
-        width: min(100%, 28rem);
-        background: #ffffff;
-        border: 1px solid #d9dee5;
-        border-radius: 12px;
-        padding: 2rem;
-        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      .brand-panel,
+      .login-panel {
+        min-height: 100vh;
+        box-sizing: border-box;
+      }
+
+      .brand-panel {
+        width: 50%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #222222;
+        color: #111111;
+      }
+
+      .login-panel {
+        width: 50%;
+        display: flex;
+        justify-content: center;
+        border-top: 1px solid #222222;
+        border-right: 1px solid #222222;
+        border-bottom: 1px solid #222222;
+      }
+
+      .login-content {
+        width: min(74%, 430px);
+        padding-top: 10.5rem;
+      }
+
+      .graduation-cap {
+        width: 88px;
+        height: 48px;
+        position: relative;
+        margin-bottom: 1.5rem;
+        border: 3px solid #111111;
+        transform: perspective(80px) rotateX(12deg) rotateZ(-1deg);
+        clip-path: polygon(50% 0, 100% 32%, 50% 64%, 0 32%);
+      }
+
+      .graduation-cap span {
+        position: absolute;
+        width: 42px;
+        height: 22px;
+        left: 20px;
+        top: 28px;
+        border: 3px solid #111111;
+        border-top: 0;
+        border-radius: 0 0 50% 50%;
       }
 
       h1 {
         margin: 0;
+        font-size: clamp(2.5rem, 4vw, 3.4rem);
+        font-weight: 400;
+        letter-spacing: -0.04em;
+      }
+
+      .brand-panel p {
+        margin: 1rem 0 0;
+        font-size: 1.25rem;
+        letter-spacing: 0.02em;
+      }
+
+      h2 {
+        margin: 0;
         font-size: 2rem;
-        color: #1f2937;
+        letter-spacing: -0.03em;
       }
 
       .subtitle {
-        margin: 0.5rem 0 1.5rem;
-        color: #4b5563;
+        margin: 0.5rem 0 2.25rem;
+        color: #333333;
+        font-size: 1.05rem;
       }
 
       .login-form {
@@ -71,34 +129,44 @@ import { ApiService } from '../../services/api.service';
       }
 
       label {
-        font-weight: 600;
-        color: #1f2937;
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
       }
 
       input {
         width: 100%;
-        padding: 0.75rem 0.9rem;
-        border: 1px solid #cbd5e1;
-        border-radius: 8px;
-        font: inherit;
         box-sizing: border-box;
+        padding: 0.95rem 1rem;
+        border: 1px solid #9b9b9b;
+        border-radius: 0;
+        font: inherit;
+        font-size: 1rem;
       }
 
       button {
-        margin-top: 0.5rem;
-        padding: 0.85rem 1rem;
+        margin-top: 1rem;
+        padding: 0.95rem 1rem;
         border: none;
-        border-radius: 8px;
-        background: #2563eb;
+        border-radius: 0;
+        background: #111111;
         color: #ffffff;
         font: inherit;
-        font-weight: 600;
+        font-size: 1rem;
         cursor: pointer;
       }
 
+      .forgot-link,
       .register-link {
-        margin: 1.25rem 0 0;
-        color: #4b5563;
+        color: #111111;
+      }
+
+      .forgot-link {
+        margin-top: 0.25rem;
+        font-size: 0.9rem;
+        font-weight: 600;
       }
 
       .error-message {
@@ -106,18 +174,42 @@ import { ApiService } from '../../services/api.service';
         color: #b91c1c;
       }
 
-      a {
-        color: #2563eb;
-        text-decoration: none;
-        font-weight: 600;
+      .register-link {
+        margin: 1.25rem 0 0;
+        font-size: 0.95rem;
       }
 
-      @media (max-width: 480px) {
-        .login-card {
-          padding: 1.5rem;
+      a {
+        color: inherit;
+        text-decoration: underline;
+      }
+
+      @media (max-width: 700px) {
+        .login-page {
+          flex-direction: column;
         }
 
-        h1 {
+        .brand-panel,
+        .login-panel {
+          width: 100%;
+          min-height: auto;
+          border: 1px solid #222222;
+        }
+
+        .brand-panel {
+          padding: 4rem 1.5rem 3rem;
+        }
+
+        .login-panel {
+          padding: 3rem 1.5rem 4rem;
+        }
+
+        .login-content {
+          width: min(100%, 430px);
+          padding-top: 0;
+        }
+
+        h2 {
           font-size: 1.75rem;
         }
       }
