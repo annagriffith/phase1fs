@@ -15,6 +15,16 @@ export class ApiService {
     return this.http.post<Omit<User, 'password'>>(`${this.baseUrl}/login`, { email, password });
   }
 
+  register(payload: {
+    firstName: string;
+    lastName: string;
+    email: string;
+    age: number;
+    password: string;
+  }): Observable<Omit<User, 'password'>> {
+    return this.http.post<Omit<User, 'password'>>(`${this.baseUrl}/register`, payload);
+  }
+
   getUsers(): Observable<User[]> {
     return this.http.get<User[]>(`${this.baseUrl}/users`);
   }

@@ -171,8 +171,9 @@ export class GroupAdminPage implements OnInit {
           description: group.description,
           minimumAge: group.minimumAge,
           themeColor: group.themeColor,
-          memberIds: group.memberIds,
-          adminIds: group.adminIds,
+                memberIds: group.memberIds,
+                adminIds: group.adminIds,
+                channelIds: group.channelIds || [],
           bannedUserIds: group.bannedUserIds,
         };
         this.members = group.members as GroupMember[];

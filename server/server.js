@@ -7,10 +7,7 @@ const app = express();
 const PORT = 3000;
 
 const DATA_DIR = path.join(__dirname, 'data');
-const USERS_FILE = path.join(DATA_DIR, 'data.json');
-const GROUPS_FILE = path.join(DATA_DIR, 'groups.json');
-const REQUESTS_FILE = path.join(DATA_DIR, 'requests.json');
-const AUDIT_LOGS_FILE = path.join(DATA_DIR, 'auditLogs.json');
+const DATA_FILE = path.join(DATA_DIR, 'data.json');
 
 app.use(cors());
 app.use(express.json());
@@ -32,33 +29,53 @@ function writeJson(filePath, value) {
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
+function readDataStore() {
+  const data = readJson(DATA_FILE, {});
+  return {
+    users: Array.isArray(data.users) ? data.users : [],
+    groups: Array.isArray(data.groups) ? data.groups : [],
+    channels: Array.isArray(data.channels) ? data.channels : [],
+    requests: Array.isArray(data.requests) ? data.requests : [],
+    auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : [],
+  };
+}
+
+function writeDataStore(data) {
+  writeJson(DATA_FILE, data);
+}
+
 function loadUsers() {
-  const data = readJson(USERS_FILE, { users: [] });
-  return Array.isArray(data.users) ? data.users : [];
+  return readDataStore().users;
 }
 
 function loadGroups() {
-  return readJson(GROUPS_FILE, []);
+  return readDataStore().groups;
 }
 
 function saveGroups(groups) {
-  writeJson(GROUPS_FILE, groups);
+  const data = readDataStore();
+  data.groups = groups;
+  writeDataStore(data);
 }
 
 function loadRequests() {
-  return readJson(REQUESTS_FILE, []);
+  return readDataStore().requests;
 }
 
 function saveRequests(requests) {
-  writeJson(REQUESTS_FILE, requests);
+  const data = readDataStore();
+  data.requests = requests;
+  writeDataStore(data);
 }
 
 function loadAuditLogs() {
-  return readJson(AUDIT_LOGS_FILE, []);
+  return readDataStore().auditLogs;
 }
 
 function saveAuditLogs(auditLogs) {
-  writeJson(AUDIT_LOGS_FILE, auditLogs);
+  const data = readDataStore();
+  data.auditLogs = auditLogs;
+  writeDataStore(data);
 }
 
 function nextId(items) {
@@ -128,6 +145,44 @@ app.post('/api/login', (req, res) => {
 
   const { password: omittedPassword, ...safeUser } = user;
   return res.json(safeUser);
+});
+
+app.post('/api/register', (req, res) => {
+  const firstName = String(req.body.firstName || '').trim();
+  const lastName = String(req.body.lastName || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const age = Number(req.body.age);
+  const password = String(req.body.password || '');
+
+  if (!firstName || !lastName || !email || !Number.isFinite(age) || !password) {
+    return res.status(400).json({ message: 'All registration fields are required.' });
+  }
+
+  if (age <= 0) {
+    return res.status(400).json({ message: 'Age must be a positive number.' });
+  }
+
+  const data = readDataStore();
+  if (data.users.some((user) => user.email.toLowerCase() === email)) {
+    return res.status(409).json({ message: 'Email is already registered.' });
+  }
+
+  const user = {
+    id: nextId(data.users),
+    email,
+    password,
+    firstName,
+    lastName,
+    age,
+    role: 'user',
+    banned: false,
+  };
+
+  data.users.push(user);
+  writeDataStore(data);
+
+  const { password: omittedPassword, ...safeUser } = user;
+  return res.status(201).json(safeUser);
 });
 
 app.get('/api/users', (req, res) => {

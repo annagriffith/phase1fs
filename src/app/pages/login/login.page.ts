@@ -12,6 +12,7 @@ import { ApiService } from '../../services/api.service';
     <main class="login-page">
       <section class="login-card">
         <h1>BetterCampus</h1>
+        <h2>Login</h2>
         <p class="subtitle">Sign in to continue.</p>
 
         <form class="login-form" (ngSubmit)="login()">

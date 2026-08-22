@@ -34,8 +34,16 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
         <button (click)="activeView = 'discover'; loadDiscover()">Discover Groups</button>
         <button (click)="activeView = 'myGroups'; loadMyGroups()">My Groups</button>
         <button (click)="activeView = 'myRequests'; loadMyRequests()">My Requests</button>
+        <a routerLink="/groups">Groups</a>
+        <a routerLink="/profile">Profile</a>
         <a routerLink="/request-group">Request New Group</a>
-        <a *ngIf="currentUser?.role === 'superAdmin'" routerLink="/admin/group-requests">
+        <a *ngIf="loggedInUser?.role === 'groupAdmin'" routerLink="/group-admin">
+          Group Administration
+        </a>
+        <a *ngIf="loggedInUser?.role === 'superAdmin'" routerLink="/super-admin">
+          Super Administration
+        </a>
+        <a *ngIf="loggedInUser?.role === 'superAdmin'" routerLink="/admin/group-requests">
           Manage Group Requests
         </a>
       </section>

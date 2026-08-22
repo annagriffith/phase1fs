@@ -6,5 +6,6 @@ export interface Group {
   themeColor: string;
   memberIds: number[];
   adminIds: number[];
+  channelIds: number[];
   bannedUserIds: number[];
 }

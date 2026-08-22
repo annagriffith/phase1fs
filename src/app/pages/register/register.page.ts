@@ -1,33 +1,37 @@
+import { CommonModule } from '@angular/common';
 import { Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { ApiService } from '../../services/api.service';
 
 @Component({
   selector: 'app-register-page',
   standalone: true,
-  imports: [RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink],
   template: `
     <main class="register-page">
       <section class="register-card">
         <h1>BetterCampus</h1>
         <h2>Register</h2>
 
-        <form class="register-form">
+        <form class="register-form" (ngSubmit)="register()">
           <label for="firstName">First name</label>
-          <input id="firstName" type="text" placeholder="Enter your first name" />
+          <input id="firstName" name="firstName" type="text" [(ngModel)]="firstName" placeholder="Enter your first name" />
 
           <label for="lastName">Last name</label>
-          <input id="lastName" type="text" placeholder="Enter your last name" />
+          <input id="lastName" name="lastName" type="text" [(ngModel)]="lastName" placeholder="Enter your last name" />
 
           <label for="email">Email</label>
-          <input id="email" type="email" placeholder="Enter your email" />
+          <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="Enter your email" />
 
           <label for="age">Age</label>
-          <input id="age" type="number" placeholder="Enter your age" />
+          <input id="age" name="age" type="number" [(ngModel)]="age" placeholder="Enter your age" />
 
           <label for="password">Password</label>
-          <input id="password" type="password" placeholder="Enter your password" />
+          <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="Enter your password" />
 
-          <button type="button">Register</button>
+          <button type="submit">Register</button>
+          <p *ngIf="message" class="message">{{ message }}</p>
         </form>
 
         <p class="login-link">
@@ -105,6 +109,11 @@ import { RouterLink } from '@angular/router';
         color: #4b5563;
       }
 
+      .message {
+        margin: 0;
+        color: #1f2937;
+      }
+
       a {
         color: #2563eb;
         text-decoration: none;
@@ -123,4 +132,38 @@ import { RouterLink } from '@angular/router';
     `,
   ],
 })
-export class RegisterPage {}
+export class RegisterPage {
+  firstName = '';
+  lastName = '';
+  email = '';
+  age: number | null = null;
+  password = '';
+  message = '';
+
+  constructor(
+    private readonly api: ApiService,
+    private readonly router: Router
+  ) {}
+
+  register(): void {
+    this.message = '';
+
+    this.api
+      .register({
+        firstName: this.firstName,
+        lastName: this.lastName,
+        email: this.email,
+        age: Number(this.age),
+        password: this.password,
+      })
+      .subscribe({
+        next: () => {
+          this.message = 'Registration successful.';
+          void this.router.navigate(['/login']);
+        },
+        error: (error) => {
+          this.message = error?.error?.message || 'Registration failed.';
+        },
+      });
+  }
+}

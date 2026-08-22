@@ -2,8 +2,8 @@
 ## Assignment Phase 1
 
 **Student Name:** Anna Seby  
-**Student Number:** [Your Student Number]  
-**Workshop Time:** [Your Workshop Time]  
+**Student Number:** s5395868  
+**Workshop Time:** To be confirmed  
 
 ---
 
@@ -96,6 +96,48 @@ Current model documented so far: User.
 
 This matches the current user structure in server/data/data.json.
 
+Group fields:
+
+| Field | Type | Purpose |
+|---|---|---|
+| id | number | Unique numeric ID for the group. |
+| name | string | Group display name. |
+| description | string | Explains the group purpose. |
+| minimumAge | number | Minimum age for group membership. |
+| themeColor | string | Colour used for the group theme. |
+| memberIds | number[] | IDs of group members. |
+| adminIds | number[] | IDs of group administrators. |
+| channelIds | number[] | IDs of channels belonging to the group. |
+| bannedUserIds | number[] | IDs of users banned from the group. |
+
+Channel fields:
+
+| Field | Type | Purpose |
+|---|---|---|
+| id | number | Unique numeric ID for the channel. |
+| groupId | number | ID of the group containing the channel. |
+| name | string | Channel display name. |
+| description | string | Explains the channel purpose. |
+
+Request fields:
+
+| Field | Type | Purpose |
+|---|---|---|
+| id | number | Unique numeric ID for the request. |
+| type | 'joinGroup' \| 'createGroup' | Identifies the request type. |
+| requesterId | number | ID of the user making the request. |
+| groupId | number, optional | Related group ID for a join request. |
+| proposedName | string, optional | Proposed group name for a group request. |
+| description | string, optional | Proposed group description. |
+| minimumAge | number, optional | Proposed group minimum age. |
+| themeColor | string, optional | Proposed group theme colour. |
+| message | string, optional | Additional request message. |
+| status | 'pending' \| 'approved' \| 'rejected' | Current request status. |
+| rejectionReason | string, optional | Reason supplied when a request is rejected. |
+| createdAt | string | Date/time when the request was created. |
+| reviewedAt | string, optional | Date/time when the request was reviewed. |
+| reviewedBy | number, optional | ID of the reviewing user. |
+
 AuditLog fields:
 
 | Field | Type | Use |
@@ -150,6 +192,7 @@ Current backend endpoint:
 
 - GET /api/test -> returns a simple server status message
 - POST /api/login -> checks basic credentials and returns the matching user without the password
+- POST /api/register -> validates and stores a new regular user without returning the password
 
 Additional endpoints will be added in later parts.
 
@@ -157,19 +200,10 @@ Additional endpoints will be added in later parts.
 
 # 7. Design Documents
 
-I will store my own responsive wireframe images in the design folder.
+Starter responsive wireframes are stored in the design folder:
 
-Planned screens:
+- Desktop: [login](design/desktop/login.svg), [register](design/desktop/register.svg), [dashboard](design/desktop/dashboard.svg), [groups](design/desktop/groups.svg), [chat room](design/desktop/chat-room.svg), [group admin](design/desktop/group-admin.svg), and [super admin](design/desktop/super-admin.svg).
+- Mobile: [login](design/mobile/login-mobile.svg), [register](design/mobile/register-mobile.svg), [dashboard](design/mobile/dashboard-mobile.svg), and [chat room](design/mobile/chat-room-mobile.svg).
+- Storyboard: [main user flow](design/storyboards/user-flow.svg).
 
-- Login
-- Registration
-- User dashboard
-- Group administration
-- Super administrator dashboard
-- Group management
-- Channel management
-- Chat interface
-- User profile
-- Requests
-
-Both desktop and mobile layouts are planned.
+The desktop and mobile wireframes support responsive planning. The storyboard shows navigation between the main screens. Implementation should generally follow these designs, which may be updated during development if required.
