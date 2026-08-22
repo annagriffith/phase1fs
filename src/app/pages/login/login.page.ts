@@ -1,24 +1,28 @@
+import { CommonModule } from '@angular/common';
 import { Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { ApiService } from '../../services/api.service';
 
 @Component({
   selector: 'app-login-page',
   standalone: true,
-  imports: [RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink],
   template: `
     <main class="login-page">
       <section class="login-card">
         <h1>BetterCampus</h1>
         <p class="subtitle">Sign in to continue.</p>
 
-        <form class="login-form">
+        <form class="login-form" (ngSubmit)="login()">
           <label for="email">Email</label>
-          <input id="email" type="email" placeholder="Enter your email" />
+          <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="Enter your email" />
 
           <label for="password">Password</label>
-          <input id="password" type="password" placeholder="Enter your password" />
+          <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="Enter your password" />
 
-          <button type="button">Login</button>
+          <button type="submit">Login</button>
+          <p *ngIf="errorMessage" class="error-message">{{ errorMessage }}</p>
         </form>
 
         <p class="register-link">
@@ -96,6 +100,11 @@ import { RouterLink } from '@angular/router';
         color: #4b5563;
       }
 
+      .error-message {
+        margin: 0;
+        color: #b91c1c;
+      }
+
       a {
         color: #2563eb;
         text-decoration: none;
@@ -114,4 +123,27 @@ import { RouterLink } from '@angular/router';
     `,
   ],
 })
-export class LoginPage {}
+export class LoginPage {
+  email = '';
+  password = '';
+  errorMessage = '';
+
+  constructor(
+    private readonly api: ApiService,
+    private readonly router: Router
+  ) {}
+
+  login(): void {
+    this.errorMessage = '';
+
+    this.api.login(this.email, this.password).subscribe({
+      next: (user) => {
+        localStorage.setItem('currentUser', JSON.stringify(user));
+        void this.router.navigate(['/dashboard']);
+      },
+      error: (error) => {
+        this.errorMessage = error?.error?.message || 'Login failed.';
+      },
+    });
+  }
+}

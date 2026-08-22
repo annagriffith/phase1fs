@@ -11,6 +11,10 @@ export class ApiService {
 
   constructor(private readonly http: HttpClient) {}
 
+  login(email: string, password: string): Observable<Omit<User, 'password'>> {
+    return this.http.post<Omit<User, 'password'>>(`${this.baseUrl}/login`, { email, password });
+  }
+
   getUsers(): Observable<User[]> {
     return this.http.get<User[]>(`${this.baseUrl}/users`);
   }

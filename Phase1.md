@@ -149,6 +149,7 @@ These are basic standalone page components and simple routes only. Detailed func
 Current backend endpoint:
 
 - GET /api/test -> returns a simple server status message
+- POST /api/login -> checks basic credentials and returns the matching user without the password
 
 Additional endpoints will be added in later parts.
 

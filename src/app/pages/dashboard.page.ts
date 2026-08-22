@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../services/api.service';
 import { SessionService } from '../services/session.service';
 import { Group } from '../models/group';
@@ -17,6 +17,9 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
   template: `
     <main class="page">
       <h1>User Dashboard</h1>
+
+      <p *ngIf="loggedInUser" class="welcome-message">Welcome, {{ loggedInUser.firstName }}</p>
+      <button type="button" (click)="logout()">Logout</button>
 
       <section class="card">
         <label for="userSelect">Current User</label>
@@ -117,6 +120,10 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
       .message {
         color: #1f2937;
       }
+      .welcome-message {
+        color: #1f2937;
+        font-weight: 600;
+      }
       select {
         margin-left: 0.75rem;
       }
@@ -130,15 +137,26 @@ export class DashboardPage implements OnInit {
   myRequests: AppRequest[] = [];
   selectedUserId: number | null = null;
   currentUser: User | null = null;
+  loggedInUser: Omit<User, 'password'> | null = null;
   activeView: DashboardView = 'discover';
   message = '';
 
   constructor(
     private readonly api: ApiService,
-    private readonly session: SessionService
+    private readonly session: SessionService,
+    private readonly router: Router
   ) {}
 
   ngOnInit(): void {
+    const storedUser = localStorage.getItem('currentUser');
+    if (storedUser) {
+      try {
+        this.loggedInUser = JSON.parse(storedUser) as Omit<User, 'password'>;
+      } catch {
+        this.loggedInUser = null;
+      }
+    }
+
     this.api.getUsers().subscribe({
       next: (users) => {
         this.users = users;
@@ -219,6 +237,11 @@ export class DashboardPage implements OnInit {
         this.loadMyRequests();
       },
     });
+  }
+
+  logout(): void {
+    localStorage.removeItem('currentUser');
+    void this.router.navigate(['/login']);
   }
 
   private updateCurrentUser(): void {

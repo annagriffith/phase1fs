@@ -110,6 +110,26 @@ app.get('/api/test', (req, res) => {
   });
 });
 
+app.post('/api/login', (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+
+  if (!email || !password) {
+    return res.status(400).json({ message: 'Email and password are required.' });
+  }
+
+  const user = loadUsers().find(
+    (candidate) => candidate.email.toLowerCase() === email && candidate.password === password
+  );
+
+  if (!user || user.banned) {
+    return res.status(401).json({ message: 'Invalid email or password.' });
+  }
+
+  const { password: omittedPassword, ...safeUser } = user;
+  return res.json(safeUser);
+});
+
 app.get('/api/users', (req, res) => {
   const users = loadUsers().map(({ password, ...safeUser }) => safeUser);
   res.json(users);
