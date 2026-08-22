@@ -1,7 +1,9 @@
 export interface AuditLog {
   id: number;
-  type: string;
-  message: string;
-  userId: number;
+  action: string;
+  actorUserId: number;
+  targetType: string;
+  targetId: number;
+  details: Record<string, unknown>;
   createdAt: string;
 }

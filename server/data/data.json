@@ -29,6 +29,16 @@
       "age": 14,
       "role": "user",
       "banned": false
+    },
+    {
+      "id": 4,
+      "email": "ann@gmail.com",
+      "password": "123",
+      "firstName": "ann",
+      "lastName": "ann",
+      "age": 22,
+      "role": "user",
+      "banned": false
     }
   ],
   "groups": [
@@ -45,7 +55,9 @@
         1
       ],
       "bannedUserIds": [],
-      "channelIds": []
+      "channelIds": [
+        1
+      ]
     },
     {
       "id": 2,
@@ -61,26 +73,32 @@
         2
       ],
       "bannedUserIds": [],
-      "channelIds": []
+      "channelIds": [
+        2
+      ]
+    }
+  ],
+  "channels": [
+    {
+      "id": 1,
+      "groupId": 1,
+      "name": "general",
+      "description": "General campus discussion",
+      "memberIds": [
+        1
+      ]
     },
     {
-      "id": 3,
-      "name": "CS Students Updated",
-      "description": "Updated by group admin",
-      "minimumAge": 20,
-      "themeColor": "#0ea5e9",
+      "id": 2,
+      "groupId": 2,
+      "name": "general",
+      "description": "General group discussion",
       "memberIds": [
         2,
         1
-      ],
-      "adminIds": [
-        2
-      ],
-      "bannedUserIds": [],
-      "channelIds": []
+      ]
     }
   ],
-  "channels": [],
   "requests": [
     {
       "id": 1,
@@ -128,47 +146,9 @@
       "reviewedBy": 1,
       "reviewedAt": "2026-08-09T07:30:34.386Z",
       "rejectionReason": "Need clearer scope first."
-    },
-    {
-      "id": 5,
-      "type": "joinGroup",
-      "requesterId": 3,
-      "groupId": 1,
-      "status": "rejected",
-      "rejectionReason": "User does not meet the minimum age requirement for this group.",
-      "createdAt": "2026-08-09T07:30:54.178Z",
-      "reviewedAt": "2026-08-09T07:30:54.178Z"
-    },
-    {
-      "id": 6,
-      "type": "createGroup",
-      "requesterId": 2,
-      "proposedName": "CS Students",
-      "description": "Computer science group",
-      "minimumAge": 18,
-      "themeColor": "#10b981",
-      "message": "Please approve this group.",
-      "status": "approved",
-      "createdAt": "2026-08-09T07:30:54.186Z",
-      "reviewedBy": 1,
-      "reviewedAt": "2026-08-09T07:30:54.198Z"
-    },
-    {
-      "id": 7,
-      "type": "createGroup",
-      "requesterId": 3,
-      "proposedName": "Teen Group",
-      "description": "Youth group",
-      "minimumAge": 13,
-      "themeColor": "#f59e0b",
-      "message": "Please approve.",
-      "status": "rejected",
-      "createdAt": "2026-08-09T07:30:54.206Z",
-      "reviewedBy": 1,
-      "reviewedAt": "2026-08-09T07:30:54.210Z",
-      "rejectionReason": "Need clearer scope first."
     }
   ],
+  "bannedEmails": [],
   "auditLogs": [
     {
       "id": 1,
@@ -272,100 +252,6 @@
         "targetUserId": 1
       },
       "createdAt": "2026-08-09T07:30:34.602Z"
-    },
-    {
-      "id": 10,
-      "action": "join_request_rejected_age",
-      "actorUserId": 3,
-      "targetType": "group",
-      "targetId": 1,
-      "details": {
-        "minimumAge": 16,
-        "userAge": 14
-      },
-      "createdAt": "2026-08-09T07:30:54.179Z"
-    },
-    {
-      "id": 11,
-      "action": "group_request_created",
-      "actorUserId": 2,
-      "targetType": "request",
-      "targetId": 6,
-      "details": {
-        "proposedName": "CS Students"
-      },
-      "createdAt": "2026-08-09T07:30:54.187Z"
-    },
-    {
-      "id": 12,
-      "action": "group_request_approved",
-      "actorUserId": 1,
-      "targetType": "group",
-      "targetId": 3,
-      "details": {
-        "requestId": 6,
-        "requesterId": 2
-      },
-      "createdAt": "2026-08-09T07:30:54.199Z"
-    },
-    {
-      "id": 13,
-      "action": "group_request_created",
-      "actorUserId": 3,
-      "targetType": "request",
-      "targetId": 7,
-      "details": {
-        "proposedName": "Teen Group"
-      },
-      "createdAt": "2026-08-09T07:30:54.207Z"
-    },
-    {
-      "id": 14,
-      "action": "group_request_rejected",
-      "actorUserId": 1,
-      "targetType": "request",
-      "targetId": 7,
-      "details": {
-        "rejectionReason": "Need clearer scope first."
-      },
-      "createdAt": "2026-08-09T07:30:54.210Z"
-    },
-    {
-      "id": 15,
-      "action": "group_updated",
-      "actorUserId": 2,
-      "targetType": "group",
-      "targetId": 3,
-      "details": {
-        "previousMinimumAge": 18,
-        "updatedMinimumAge": 20,
-        "removedMemberIds": [
-          3
-        ]
-      },
-      "createdAt": "2026-08-09T07:30:54.220Z"
-    },
-    {
-      "id": 16,
-      "action": "group_admin_promoted",
-      "actorUserId": 2,
-      "targetType": "group",
-      "targetId": 3,
-      "details": {
-        "targetUserId": 1
-      },
-      "createdAt": "2026-08-09T07:30:54.227Z"
-    },
-    {
-      "id": 17,
-      "action": "group_admin_demoted",
-      "actorUserId": 2,
-      "targetType": "group",
-      "targetId": 3,
-      "details": {
-        "targetUserId": 1
-      },
-      "createdAt": "2026-08-09T07:30:54.232Z"
     }
   ]
 }

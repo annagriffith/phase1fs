@@ -3,4 +3,5 @@ export interface Channel {
   groupId: number;
   name: string;
   description: string;
+  memberIds: number[];
 }
