@@ -11,7 +11,7 @@ import { ApiService } from '../../services/api.service';
   template: `
     <main class="register-page">
       <section class="register-card">
-        <h1>BetterCampus</h1>
+        <h1>Better Chat</h1>
         <h2>Register</h2>
 
         <form class="register-form" (ngSubmit)="register()">
@@ -48,28 +48,28 @@ import { ApiService } from '../../services/api.service';
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 1.5rem;
-        background: #f4f6f8;
+        padding: 2rem;
+        background: #f4f7f9;
       }
 
       .register-card {
-        width: min(100%, 28rem);
+        width: min(100%, 34rem);
         background: #ffffff;
-        border: 1px solid #d9dee5;
-        border-radius: 12px;
-        padding: 2rem;
-        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+        border: 1px solid #dfe5ea;
+        border-radius: 16px;
+        padding: 2.5rem;
+        box-shadow: 0 18px 45px rgba(23, 32, 42, 0.08);
       }
 
       h1 {
         margin: 0;
         font-size: 2rem;
-        color: #1f2937;
+        color: #17202a;
       }
 
       h2 {
         margin: 0.5rem 0 1.5rem;
-        color: #1f2937;
+        color: #17202a;
       }
 
       .register-form {
@@ -80,13 +80,13 @@ import { ApiService } from '../../services/api.service';
 
       label {
         font-weight: 600;
-        color: #1f2937;
+        color: #17202a;
       }
 
       input {
         width: 100%;
         padding: 0.75rem 0.9rem;
-        border: 1px solid #cbd5e1;
+        border: 1px solid #d4dce4;
         border-radius: 8px;
         font: inherit;
         box-sizing: border-box;
@@ -106,12 +106,12 @@ import { ApiService } from '../../services/api.service';
 
       .login-link {
         margin: 1.25rem 0 0;
-        color: #4b5563;
+        color: #66717d;
       }
 
       .message {
         margin: 0;
-        color: #1f2937;
+        color: #66717d;
       }
 
       a {

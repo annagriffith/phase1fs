@@ -3,9 +3,7 @@ import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AppRequest } from '../models/request';
-import { User } from '../models/user';
 import { ApiService } from '../services/api.service';
-import { SessionService } from '../services/session.service';
 
 @Component({
   selector: 'app-admin-group-requests-page',
@@ -17,13 +15,6 @@ import { SessionService } from '../services/session.service';
       <a routerLink="/dashboard">Back to Dashboard</a>
 
       <section class="card">
-        <label for="userSelect">Current User</label>
-        <select id="userSelect" [(ngModel)]="requesterId" (ngModelChange)="onUserChange()">
-          <option *ngFor="let user of users" [ngValue]="user.id">
-            {{ user.firstName }} {{ user.lastName }} ({{ user.role }})
-          </option>
-        </select>
-
         <button (click)="loadRequests()">Refresh Pending Requests</button>
         <p *ngIf="feedback">{{ feedback }}</p>
 
@@ -75,35 +66,19 @@ import { SessionService } from '../services/session.service';
   ],
 })
 export class AdminGroupRequestsPage implements OnInit {
-  users: User[] = [];
   requesterId: number | null = null;
   requests: AppRequest[] = [];
   rejectionReasons: Record<number, string> = {};
   feedback = '';
 
   constructor(
-    private readonly api: ApiService,
-    private readonly session: SessionService
+    private readonly api: ApiService
   ) {}
 
   ngOnInit(): void {
-    this.api.getUsers().subscribe({
-      next: (users) => {
-        this.users = users;
-        this.requesterId = this.session.getCurrentUserId() ?? users[0]?.id ?? null;
-        this.loadRequests();
-      },
-      error: () => {
-        this.feedback = 'Failed to load users.';
-      },
-    });
-  }
-
-  onUserChange(): void {
-    if (this.requesterId !== null) {
-      this.session.setCurrentUserId(this.requesterId);
-      this.loadRequests();
-    }
+    const storedUser = localStorage.getItem('currentUser');
+    this.requesterId = storedUser ? Number((JSON.parse(storedUser) as { id: number }).id) : null;
+    this.loadRequests();
   }
 
   loadRequests(): void {

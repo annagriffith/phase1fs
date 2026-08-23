@@ -2,14 +2,16 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Channel } from '../models/channel';
 import { Group } from '../models/group';
 import { User } from '../models/user';
 import { ApiService } from '../services/api.service';
-import { SessionService } from '../services/session.service';
 
 interface GroupMember extends User {
   isGroupAdmin: boolean;
 }
+
+type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers?: User[] };
 
 @Component({
   selector: 'app-group-admin-page',
@@ -19,15 +21,6 @@ interface GroupMember extends User {
     <main class="page">
       <h1>Group Administration</h1>
       <a routerLink="/dashboard">Back to Dashboard</a>
-
-      <section class="card">
-        <label for="userSelect">Current User</label>
-        <select id="userSelect" [(ngModel)]="requesterId" (ngModelChange)="onUserChange()">
-          <option *ngFor="let user of users" [ngValue]="user.id">
-            {{ user.firstName }} {{ user.lastName }} ({{ user.role }})
-          </option>
-        </select>
-      </section>
 
       <p *ngIf="feedback" class="feedback">{{ feedback }}</p>
 
@@ -55,10 +48,18 @@ interface GroupMember extends User {
         </div>
 
         <button (click)="saveGroup()">Save Group Details</button>
+        <button class="danger-button" type="button" (click)="requestGroupDeletion()">Request Group Deletion</button>
       </section>
 
       <section class="card" *ngIf="group">
         <h2>Members</h2>
+        <div class="member-add">
+          <select [(ngModel)]="selectedMemberId">
+            <option [ngValue]="null">Add a user...</option>
+            <option *ngFor="let user of availableUsers" [ngValue]="user.id">{{ user.firstName }} {{ user.lastName }}</option>
+          </select>
+          <button type="button" (click)="addMember()">Add Member</button>
+        </div>
         <div *ngFor="let member of members" class="member-row">
           <span>
             {{ member.firstName }} {{ member.lastName }} (ID: {{ member.id }})
@@ -78,24 +79,91 @@ interface GroupMember extends User {
             >
               Demote Admin
             </button>
+            <button *ngIf="!member.isGroupAdmin" (click)="reportMember(member.id)">Report</button>
+            <button *ngIf="!member.isGroupAdmin" (click)="requestDeletion(member.id)">Request system removal</button>
+            <button *ngIf="!member.isGroupAdmin" (click)="removeMember(member.id)">Remove</button>
           </div>
+        </div>
+      </section>
+
+      <section class="card" *ngIf="group">
+        <h2>Pending Join Requests</h2>
+        <p *ngIf="joinRequests.length === 0">No pending join requests.</p>
+        <div *ngFor="let request of joinRequests" class="request-row">
+          <span>User {{ request.requesterId }} requested to join.</span>
+          <button type="button" (click)="approveJoin(request.id)">Approve</button>
+          <button type="button" (click)="rejectJoin(request.id)">Reject</button>
+        </div>
+      </section>
+
+      <section class="card" *ngIf="group">
+        <h2>Banned Users</h2>
+        <p *ngIf="bannedUsers.length === 0">No users are banned from this group.</p>
+        <div *ngFor="let user of bannedUsers" class="member-row">
+          <span>{{ user.firstName }} {{ user.lastName }}</span>
+          <span>Permanent group ban</span>
+        </div>
+      </section>
+
+      <section class="card" *ngIf="group">
+        <h2>Channels</h2>
+        <div class="channel-form">
+          <input [(ngModel)]="newChannelName" placeholder="Channel name" />
+          <input [(ngModel)]="newChannelDescription" placeholder="Description" />
+          <button type="button" (click)="createChannelDirectly()">Create Channel</button>
+        </div>
+        <p *ngIf="channels.length === 0">No channels created yet.</p>
+        <article *ngFor="let channel of channels" class="channel-row">
+          <div class="channel-fields">
+            <input [(ngModel)]="channel.name" aria-label="Channel name" />
+            <input [(ngModel)]="channel.description" aria-label="Channel description" />
+            <small>Assigned members: {{ channel.memberIds.length }}</small>
+          </div>
+          <div class="member-actions">
+            <button type="button" (click)="saveChannel(channel)">Save</button>
+            <button type="button" (click)="deleteChannel(channel)">Delete</button>
+          </div>
+        </article>
+        <div *ngFor="let channel of channels" class="assignment-row">
+          <strong>{{ channel.name }}</strong>
+          <select #memberSelect [value]="''">
+            <option value="">Assign group member...</option>
+            <option *ngFor="let member of members" [value]="member.id">{{ member.firstName }} {{ member.lastName }}</option>
+          </select>
+          <button type="button" (click)="assignMember(channel, memberSelect.value)">Assign</button>
+          <span *ngFor="let memberId of channel.memberIds" class="assigned-member">
+            {{ memberName(memberId) }} <button type="button" (click)="removeChannelMember(channel, memberId)" aria-label="Remove member">x</button>
+          </span>
+        </div>
+        <h3>Pending Channel Requests</h3>
+        <p *ngIf="channelRequests.length === 0">No pending channel requests.</p>
+        <div *ngFor="let request of channelRequests" class="request-row">
+          <span><strong>{{ request.proposedName }}</strong> - {{ request.description }}</span>
+          <button type="button" (click)="approveChannel(request.id)">Approve</button>
+          <button type="button" (click)="rejectChannel(request.id)">Reject</button>
+        </div>
+        <h3>Pending Ban Reports</h3>
+        <p *ngIf="banRequests.length === 0">No pending ban reports.</p>
+        <div *ngFor="let request of banRequests" class="request-row">
+          <span>Report for {{ memberName(request.targetUserId || 0) }} by {{ memberName(request.requesterId) }}</span>
+          <button type="button" (click)="approveBan(request.id)">Approve permanent ban</button>
+          <button type="button" (click)="rejectBan(request.id)">Reject</button>
         </div>
       </section>
     </main>
   `,
   styles: [
     `
-      .page {
-        max-width: 900px;
-        margin: 2rem auto;
-        padding: 0 1rem;
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      }
+      .page { min-height:100vh; max-width:1080px; margin:0 auto; padding:2.5rem 4%; color:#17202a; background:#f4f7f9; }
+      h1 { margin:0 0 .35rem; font-size:2rem; }
+      .page > a { display:inline-block; margin-bottom:1.25rem; color:#2563eb; font-size:.85rem; }
       .card {
-        border: 1px solid #ddd;
-        border-radius: 8px;
-        padding: 1rem;
+        border: 1px solid #dfe5ea;
+        border-radius: 12px;
+        padding: 1.25rem;
         margin-top: 1rem;
+        background:#ffffff;
+        box-shadow:0 8px 22px rgba(23,32,42,.05);
       }
       .form-row {
         display: flex;
@@ -114,48 +182,100 @@ interface GroupMember extends User {
       .member-actions {
         display: flex;
         gap: 0.5rem;
+        flex-wrap: wrap;
       }
       .feedback {
         margin-top: 1rem;
+        padding:.7rem 1rem;
+        border-radius:8px;
+        background:#eaf1ff;
+        color:#214d9b;
+      }
+      .channel-form, .channel-row, .assignment-row, .request-row {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        margin-top: 0.8rem;
+      }
+      .channel-form input, .channel-fields input, .assignment-row select {
+        min-width: 0;
+        flex: 1;
+        padding: 0.55rem;
+        border:1px solid #d4dce4;
+        border-radius:8px;
+      }
+      .channel-row {
+        justify-content: space-between;
+        border-top: 1px solid #ececec;
+        padding-top: 0.8rem;
+      }
+      .channel-fields {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.4rem;
+        flex: 1;
+      }
+      .channel-fields small { grid-column: 1 / -1; }
+      .assigned-member { font-size: 0.8rem; }
+      .assigned-member button { padding: 0.1rem 0.3rem; }
+      .request-row { border-top: 1px solid #ececec; padding-top: 0.7rem; flex-wrap: wrap; }
+      .danger-button { background:#fff0ee; color:#a4261c; border:1px solid #f1c5c0; }
+      .danger-button:hover { background:#ffe4e1; }
+      @media (max-width: 700px) {
+        .channel-form, .channel-row, .assignment-row { align-items: stretch; flex-direction: column; }
+        .channel-fields { grid-template-columns: 1fr; width: 100%; }
       }
     `,
   ],
 })
 export class GroupAdminPage implements OnInit {
-  users: User[] = [];
+  allUsers: User[] = [];
   requesterId: number | null = null;
   groupId: number = 0;
   group: Group | null = null;
   members: GroupMember[] = [];
+  joinRequests: import('../models/request').AppRequest[] = [];
+  bannedUsers: User[] = [];
+  channels: Channel[] = [];
+  channelRequests: import('../models/request').AppRequest[] = [];
+  banRequests: import('../models/request').AppRequest[] = [];
+  selectedMemberId: number | null = null;
+  newChannelName = '';
+  newChannelDescription = '';
   feedback = '';
 
   constructor(
     private readonly api: ApiService,
-    private readonly route: ActivatedRoute,
-    private readonly session: SessionService
+    private readonly route: ActivatedRoute
   ) {}
 
   ngOnInit(): void {
     const groupId = Number(this.route.snapshot.paramMap.get('groupId'));
     this.groupId = Number.isInteger(groupId) ? groupId : 0;
 
-    this.api.getUsers().subscribe({
-      next: (users) => {
-        this.users = users;
-        this.requesterId = this.session.getCurrentUserId() ?? users[0]?.id ?? null;
-        this.loadGroup();
-      },
-      error: () => {
-        this.feedback = 'Failed to load users.';
-      },
-    });
+    const storedUser = localStorage.getItem('currentUser');
+    this.requesterId = storedUser ? Number((JSON.parse(storedUser) as { id: number }).id) : null;
+    this.api.getUsers().subscribe({ next: (users) => { this.allUsers = users; this.loadGroup(); }, error: () => { this.feedback = 'Failed to load users.'; } });
   }
 
-  onUserChange(): void {
-    if (this.requesterId !== null) {
-      this.session.setCurrentUserId(this.requesterId);
-      this.loadGroup();
-    }
+  get availableUsers(): User[] {
+    const memberIds = new Set(this.members.map((member) => member.id));
+    return this.allUsers.filter((user) => !memberIds.has(user.id));
+  }
+
+  addMember(): void {
+    if (!this.requesterId || !this.group || !this.selectedMemberId) return;
+    this.api.addGroupMember(this.group.id, this.selectedMemberId, this.requesterId).subscribe({ next: () => { this.selectedMemberId = null; this.loadGroup(); }, error: (error) => { this.feedback = error?.error?.message || 'Failed to add member.'; } });
+  }
+
+  removeMember(userId: number): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.removeGroupMember(this.group.id, userId, this.requesterId).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback = error?.error?.message || 'Failed to remove member.'; } });
+  }
+
+  createChannelDirectly(): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.createChannel(this.group.id, this.requesterId, { name: this.newChannelName, description: this.newChannelDescription }).subscribe({ next: (channel) => { this.channels = [...this.channels, channel]; this.newChannelName = ''; this.newChannelDescription = ''; this.feedback = 'Channel created.'; }, error: (error) => { this.feedback = error?.error?.message || 'Failed to create channel.'; } });
   }
 
   loadGroup(): void {
@@ -177,6 +297,10 @@ export class GroupAdminPage implements OnInit {
           bannedUserIds: group.bannedUserIds,
         };
         this.members = group.members as GroupMember[];
+        this.channels = group.channels || [];
+        this.bannedUsers = group.bannedUsers || [];
+        this.api.getJoinRequests(this.group.id, this.requesterId || 0).subscribe({ next: (requests) => { this.joinRequests = requests; } });
+        this.loadModerationRequests();
         this.feedback = '';
       },
       error: (error) => {
@@ -243,5 +367,119 @@ export class GroupAdminPage implements OnInit {
         this.feedback = error?.error?.message || 'Demote failed.';
       },
     });
+  }
+
+  reportMember(userId: number): void {
+    if (!this.requesterId || !this.group) return;
+    const message = window.prompt('Describe the report') || '';
+    if (!message) return;
+    this.api.reportGroupMember(this.group.id, userId, this.requesterId, message).subscribe({
+      next: () => { this.feedback = 'Report submitted for review.'; },
+      error: (error) => { this.feedback = error?.error?.message || 'Failed to submit report.'; },
+    });
+  }
+
+  approveJoin(requestId: number): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.approveJoinRequest(this.group.id, requestId, this.requesterId).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback = error?.error?.message || 'Failed to approve join request.'; } });
+  }
+
+  rejectJoin(requestId: number): void {
+    if (!this.requesterId || !this.group) return;
+    const reason = window.prompt('Reason for rejection') || '';
+    if (!reason) return;
+    this.api.rejectJoinRequest(this.group.id, requestId, this.requesterId, reason).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback = error?.error?.message || 'Failed to reject join request.'; } });
+  }
+
+  requestDeletion(userId: number): void {
+    if (!this.requesterId || !this.group) return;
+    const message = window.prompt('Reason for requesting system removal') || '';
+    if (!message) return;
+    this.api.requestUserDeletion(this.group.id, userId, this.requesterId, message).subscribe({
+      next: () => { this.feedback = 'System removal request sent to the Super Admin.'; },
+      error: (error) => { this.feedback = error?.error?.message || 'Failed to request system removal.'; },
+    });
+  }
+
+  requestGroupDeletion(): void {
+    if (!this.requesterId || !this.group) return;
+    const message = window.prompt('Reason for requesting group deletion') || '';
+    if (!message) return;
+    this.api.requestGroupDeletion(this.group.id, this.requesterId, message).subscribe({
+      next: () => { this.feedback = 'Group deletion request sent to the Super Admin.'; },
+      error: (error) => { this.feedback = error?.error?.message || 'Failed to request group deletion.'; },
+    });
+  }
+
+
+  loadModerationRequests(): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.getChannelRequests(this.group.id, this.requesterId).subscribe({ next: (requests) => { this.channelRequests = requests; } });
+    this.api.getBanRequests(this.group.id, this.requesterId).subscribe({ next: (requests) => { this.banRequests = requests; } });
+  }
+
+  approveChannel(requestId: number): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.approveChannelRequest(this.group.id, requestId, this.requesterId).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback = error?.error?.message || 'Failed to approve channel.'; } });
+  }
+
+  rejectChannel(requestId: number): void {
+    if (!this.requesterId || !this.group) return;
+    const reason = window.prompt('Reason for rejection') || '';
+    if (!reason) return;
+    this.api.rejectChannelRequest(this.group.id, requestId, this.requesterId, reason).subscribe({ next: () => this.loadModerationRequests(), error: (error) => { this.feedback = error?.error?.message || 'Failed to reject channel.'; } });
+  }
+
+  approveBan(requestId: number): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.approveBanRequest(this.group.id, requestId, this.requesterId).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback = error?.error?.message || 'Failed to approve ban.'; } });
+  }
+
+  rejectBan(requestId: number): void {
+    if (!this.requesterId || !this.group) return;
+    const reason = window.prompt('Reason for rejection') || '';
+    if (!reason) return;
+    this.api.rejectBanRequest(this.group.id, requestId, this.requesterId, reason).subscribe({ next: () => this.loadModerationRequests(), error: (error) => { this.feedback = error?.error?.message || 'Failed to reject ban.'; } });
+  }
+
+  saveChannel(channel: Channel): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.updateChannel(this.group.id, channel.id, this.requesterId, {
+      name: channel.name,
+      description: channel.description,
+    }).subscribe({
+      next: (updated) => { Object.assign(channel, updated); this.feedback = 'Channel updated.'; },
+      error: (error) => { this.feedback = error?.error?.message || 'Failed to update channel.'; },
+    });
+  }
+
+  deleteChannel(channel: Channel): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.deleteChannel(this.group.id, channel.id, this.requesterId).subscribe({
+      next: (response) => { this.channels = this.channels.filter((item) => item.id !== channel.id); this.feedback = response.message; },
+      error: (error) => { this.feedback = error?.error?.message || 'Failed to delete channel.'; },
+    });
+  }
+
+  assignMember(channel: Channel, userIdValue: string): void {
+    const userId = Number(userIdValue);
+    if (!this.requesterId || !this.group || !Number.isInteger(userId)) return;
+    this.api.addChannelMember(this.group.id, channel.id, userId, this.requesterId).subscribe({
+      next: (updated) => { Object.assign(channel, updated); this.feedback = 'Member assigned.'; },
+      error: (error) => { this.feedback = error?.error?.message || 'Failed to assign member.'; },
+    });
+  }
+
+  removeChannelMember(channel: Channel, userId: number): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.removeChannelMember(this.group.id, channel.id, userId, this.requesterId).subscribe({
+      next: (updated) => { Object.assign(channel, updated); this.feedback = 'Member removed.'; },
+      error: (error) => { this.feedback = error?.error?.message || 'Failed to remove member.'; },
+    });
+  }
+
+  memberName(userId: number): string {
+    const member = this.members.find((item) => item.id === userId);
+    return member ? `${member.firstName} ${member.lastName}` : `User ${userId}`;
   }
 }

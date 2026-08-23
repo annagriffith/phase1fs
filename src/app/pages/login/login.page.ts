@@ -10,10 +10,10 @@ import { ApiService } from '../../services/api.service';
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
     <main class="login-page">
-      <section class="brand-panel" aria-label="BetterCampus introduction">
+      <section class="brand-panel" aria-label="Better Chat introduction">
         <div class="graduation-cap" aria-hidden="true"><span></span></div>
-        <h1>BetterCampus</h1>
-        <p>Learn. Connect. Grow.</p>
+        <h1>Better Chat</h1>
+        <p>Connect. Chat. Belong.</p>
       </section>
 
       <section class="login-panel">
@@ -33,6 +33,12 @@ import { ApiService } from '../../services/api.service';
             <p *ngIf="errorMessage" class="error-message">{{ errorMessage }}</p>
           </form>
 
+          <div class="demo-logins">
+            <p>Demo accounts</p>
+            <p>Regular User: user1@bettercampus.com / user123</p>
+            <p>Super Admin: superadmin@bettercampus.com / admin123</p>
+          </div>
+
           <p class="register-link">Don't have an account? <a routerLink="/register">Register</a></p>
         </div>
       </section>
@@ -43,7 +49,7 @@ import { ApiService } from '../../services/api.service';
       .login-page {
         min-height: 100vh;
         display: flex;
-        background: #ffffff;
+        background: #f4f7f9;
       }
 
       .brand-panel,
@@ -53,22 +59,26 @@ import { ApiService } from '../../services/api.service';
       }
 
       .brand-panel {
-        width: 50%;
+        width: 40%;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        border: 1px solid #222222;
+        border: 0;
+        border-radius: 18px 0 0 18px;
+        background: #ffffff;
+        box-shadow: 0 18px 50px rgba(23, 32, 42, 0.08);
         color: #111111;
       }
 
       .login-panel {
-        width: 50%;
+        width: 60%;
         display: flex;
         justify-content: center;
-        border-top: 1px solid #222222;
-        border-right: 1px solid #222222;
-        border-bottom: 1px solid #222222;
+        border: 0;
+        border-radius: 0 18px 18px 0;
+        background: #ffffff;
+        box-shadow: 0 18px 50px rgba(23, 32, 42, 0.08);
       }
 
       .login-content {
@@ -140,8 +150,8 @@ import { ApiService } from '../../services/api.service';
         width: 100%;
         box-sizing: border-box;
         padding: 0.95rem 1rem;
-        border: 1px solid #9b9b9b;
-        border-radius: 0;
+        border: 1px solid #d4dce4;
+        border-radius: 8px;
         font: inherit;
         font-size: 1rem;
       }
@@ -150,8 +160,8 @@ import { ApiService } from '../../services/api.service';
         margin-top: 1rem;
         padding: 0.95rem 1rem;
         border: none;
-        border-radius: 0;
-        background: #111111;
+        border-radius: 8px;
+        background: #2563eb;
         color: #ffffff;
         font: inherit;
         font-size: 1rem;
@@ -161,6 +171,18 @@ import { ApiService } from '../../services/api.service';
       .forgot-link,
       .register-link {
         color: #111111;
+      }
+
+      .demo-logins {
+        margin-top: 2rem;
+        padding-top: 1rem;
+        border-top: 1px solid #e1e6eb;
+      }
+
+      .demo-logins p {
+        margin: 0 0 0.65rem;
+        font-size: 0.85rem;
+        font-weight: 600;
       }
 
       .forgot-link {
@@ -193,7 +215,8 @@ import { ApiService } from '../../services/api.service';
         .login-panel {
           width: 100%;
           min-height: auto;
-          border: 1px solid #222222;
+          border: 0;
+          border-radius: 14px;
         }
 
         .brand-panel {
@@ -239,4 +262,5 @@ export class LoginPage {
       },
     });
   }
+
 }
