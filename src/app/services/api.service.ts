@@ -43,16 +43,24 @@ export class ApiService {
     return this.http.get<Group[]>(`${this.baseUrl}/groups`);
   }
 
+  createGroup(payload: { name: string; description: string; minimumAge: number; themeColor: string }, requesterId: number): Observable<Group> {
+    return this.http.post<Group>(`${this.baseUrl}/groups`, payload, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  deleteGroup(groupId: number, requesterId: number): Observable<{ message: string }> {
+    return this.http.delete<{ message: string }>(`${this.baseUrl}/groups/${groupId}`, { headers: this.asRequesterHeader(requesterId) });
+  }
+
   getMyGroups(userId: number): Observable<Group[]> {
-    return this.http.get<Group[]>(`${this.baseUrl}/groups/my/${userId}`);
+    return this.http.get<Group[]>(`${this.baseUrl}/groups/my/${userId}`, { headers: this.asRequesterHeader(userId) });
   }
 
   createJoinRequest(groupId: number, userId: number): Observable<AppRequest> {
-    return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/join-request`, { userId });
+    return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/join-request`, {}, { headers: this.asRequesterHeader(userId) });
   }
 
   getUserRequests(userId: number): Observable<AppRequest[]> {
-    return this.http.get<AppRequest[]>(`${this.baseUrl}/requests/user/${userId}`);
+    return this.http.get<AppRequest[]>(`${this.baseUrl}/requests/user/${userId}`, { headers: this.asRequesterHeader(userId) });
   }
 
   getJoinRequests(groupId: number, requesterId: number): Observable<AppRequest[]> {
@@ -67,15 +75,16 @@ export class ApiService {
     return this.http.post<{ message: string }>(`${this.baseUrl}/groups/${groupId}/join-requests/${requestId}/reject`, { rejectionReason }, { headers: this.asRequesterHeader(requesterId) });
   }
 
-  submitGroupRequest(payload: {
-    requesterId: number;
+  submitGroupRequest(requesterId: number, payload: {
     proposedName: string;
     description: string;
     minimumAge: number;
     themeColor: string;
     message: string;
   }): Observable<AppRequest> {
-    return this.http.post<AppRequest>(`${this.baseUrl}/requests/group`, payload);
+    return this.http.post<AppRequest>(`${this.baseUrl}/requests/group`, payload, {
+      headers: this.asRequesterHeader(requesterId),
+    });
   }
 
   getAdminGroupRequests(requesterId: number): Observable<AppRequest[]> {
@@ -110,12 +119,16 @@ export class ApiService {
     });
   }
 
-  getChannels(groupId: number): Observable<Channel[]> {
-    return this.http.get<Channel[]>(`${this.baseUrl}/groups/${groupId}/channels`);
+  getChannels(groupId: number, requesterId: number): Observable<Channel[]> {
+    return this.http.get<Channel[]>(`${this.baseUrl}/groups/${groupId}/channels`, { headers: this.asRequesterHeader(requesterId) });
   }
 
   getChannelDetails(groupId: number, channelId: number, requesterId: number): Observable<Channel & { groupName: string; users: (User & { isGroupAdmin: boolean })[] }> {
     return this.http.get<Channel & { groupName: string; users: (User & { isGroupAdmin: boolean })[] }>(`${this.baseUrl}/groups/${groupId}/channels/${channelId}`, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  joinChannel(groupId: number, channelId: number, requesterId: number): Observable<Channel> {
+    return this.http.post<Channel>(`${this.baseUrl}/groups/${groupId}/channels/${channelId}/join`, {}, { headers: this.asRequesterHeader(requesterId) });
   }
 
   requestChannel(
@@ -126,6 +139,10 @@ export class ApiService {
     return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/channel-requests`, payload, {
       headers: this.asRequesterHeader(requesterId),
     });
+  }
+
+  createChannel(groupId: number, requesterId: number, payload: { name: string; description: string }): Observable<Channel> {
+    return this.http.post<Channel>(`${this.baseUrl}/groups/${groupId}/channels/direct`, payload, { headers: this.asRequesterHeader(requesterId) });
   }
 
   getChannelRequests(groupId: number, requesterId: number): Observable<AppRequest[]> {
@@ -172,6 +189,14 @@ export class ApiService {
     );
   }
 
+  addGroupMember(groupId: number, userId: number, requesterId: number): Observable<Group> {
+    return this.http.post<Group>(`${this.baseUrl}/groups/${groupId}/members/${userId}`, {}, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  removeGroupMember(groupId: number, userId: number, requesterId: number): Observable<Group> {
+    return this.http.delete<Group>(`${this.baseUrl}/groups/${groupId}/members/${userId}`, { headers: this.asRequesterHeader(requesterId) });
+  }
+
   reportGroupMember(groupId: number, targetUserId: number, requesterId: number, message: string): Observable<AppRequest> {
     return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/ban-requests`, { targetUserId, message }, {
       headers: this.asRequesterHeader(requesterId),
@@ -202,6 +227,22 @@ export class ApiService {
     return this.http.post<{ message: string }>(`${this.baseUrl}/admin/delete-user-requests/${requestId}/approve`, {}, { headers: this.asRequesterHeader(requesterId) });
   }
 
+  requestGroupDeletion(groupId: number, requesterId: number, message: string): Observable<AppRequest> {
+    return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/delete-requests`, { message }, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  getGroupDeletionRequests(requesterId: number): Observable<AppRequest[]> {
+    return this.http.get<AppRequest[]>(`${this.baseUrl}/admin/delete-group-requests`, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  approveGroupDeletion(requestId: number, requesterId: number): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.baseUrl}/admin/delete-group-requests/${requestId}/approve`, {}, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  rejectGroupDeletion(requestId: number, requesterId: number, rejectionReason: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.baseUrl}/admin/delete-group-requests/${requestId}/reject`, { rejectionReason }, { headers: this.asRequesterHeader(requesterId) });
+  }
+
   getAdminUsers(requesterId: number): Observable<(User & { groupIds: number[]; channelIds: number[] })[]> {
     return this.http.get<(User & { groupIds: number[]; channelIds: number[] })[]>(`${this.baseUrl}/admin/users`, {
       headers: this.asRequesterHeader(requesterId),
@@ -212,6 +253,10 @@ export class ApiService {
     return this.http.get<AuditLog[]>(`${this.baseUrl}/admin/audit-logs`, {
       headers: this.asRequesterHeader(requesterId),
     });
+  }
+
+  getBannedEmails(requesterId: number): Observable<string[]> {
+    return this.http.get<string[]>(`${this.baseUrl}/admin/banned-emails`, { headers: this.asRequesterHeader(requesterId) });
   }
 
   updateGroup(

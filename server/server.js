@@ -128,6 +128,10 @@ function canManageGroup(group, requester) {
   return requester.role === 'superAdmin' || isGroupAdmin(group, requester.id);
 }
 
+function requireRequester(req, users) {
+  return getRequester(req, users);
+}
+
 function addAuditLog(action, actorUserId, targetType, targetId, details) {
   const auditLogs = loadAuditLogs();
   auditLogs.push({
@@ -188,6 +192,11 @@ app.post('/api/register', (req, res) => {
     return res.status(409).json({ message: 'Email is already registered.' });
   }
 
+  if (String(req.body.role || '').trim() === 'superAdmin' || data.users.some((user) => user.role === 'superAdmin')) {
+    // New accounts are always regular users; the seeded account is the only Super Admin.
+    if (req.body.role) return res.status(400).json({ message: 'New accounts cannot choose an administrator role.' });
+  }
+
   const user = {
     id: nextId(data.users),
     email,
@@ -245,8 +254,84 @@ app.get('/api/groups', (req, res) => {
   res.json(groups);
 });
 
-app.get('/api/groups/my/:userId', (req, res) => {
+app.post('/api/groups', (req, res) => {
+  const requester = requireRequester(req, loadUsers());
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!['groupAdmin', 'superAdmin'].includes(requester.role)) return res.status(403).json({ message: 'Administrator access required.' });
+  const name = String(req.body.name || '').trim();
+  const description = String(req.body.description || '').trim();
+  const minimumAge = toId(req.body.minimumAge);
+  const themeColor = String(req.body.themeColor || '').trim();
+  if (!name || !description || Number.isNaN(minimumAge) || !themeColor) return res.status(400).json({ message: 'Group fields are required.' });
+  const data = readDataStore();
+  if (data.groups.some((group) => group.name.toLowerCase() === name.toLowerCase())) return res.status(409).json({ message: 'A group with this name already exists.' });
+  const group = { id: nextId(data.groups), name, description, minimumAge, themeColor, memberIds: [requester.id], adminIds: [requester.id], channelIds: [], bannedUserIds: [] };
+  data.groups.push(group);
+  writeDataStore(data);
+  addAuditLog('group_created_by_admin', requester.id, 'group', group.id, {});
+  return res.status(201).json(group);
+});
+
+app.delete('/api/groups/:groupId', (req, res) => {
+  const requester = requireRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (Number.isNaN(groupId)) return res.status(400).json({ message: 'Invalid groupId.' });
+  const groups = loadGroups();
+  const group = groups.find((item) => item.id === groupId);
+  if (!group) return res.status(404).json({ message: 'Group not found.' });
+  if (!canManageGroup(group, requester)) return res.status(403).json({ message: 'Not allowed to remove this group.' });
+  saveGroups(groups.filter((item) => item.id !== groupId));
+  saveChannels(loadChannels().filter((channel) => channel.groupId !== groupId));
+  addAuditLog('group_deleted_by_admin', requester.id, 'group', groupId, {});
+  return res.json({ message: 'Group removed.' });
+});
+
+app.post('/api/groups/:groupId/members/:userId', (req, res) => {
+  const requester = requireRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
   const userId = toId(req.params.userId);
+  const groups = loadGroups();
+  const group = groups.find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group) return res.status(404).json({ message: 'Group not found.' });
+  if (!canManageGroup(group, requester)) return res.status(403).json({ message: 'Not allowed to manage this group.' });
+  const user = loadUsers().find((item) => item.id === userId);
+  if (!user) return res.status(404).json({ message: 'User not found.' });
+  if ((group.bannedUserIds || []).includes(userId)) return res.status(403).json({ message: 'User is banned from this group.' });
+  if (user.age < Number(group.minimumAge || 0)) return res.status(403).json({ message: 'User does not meet the group age requirement.' });
+  if ((group.memberIds || []).includes(userId)) return res.status(409).json({ message: 'User is already a group member.' });
+  group.memberIds = [...(group.memberIds || []), userId];
+  saveGroups(groups);
+  addAuditLog('group_member_added_by_admin', requester.id, 'group', groupId, { userId });
+  return res.json(group);
+});
+
+app.delete('/api/groups/:groupId/members/:userId', (req, res) => {
+  const requester = requireRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const userId = toId(req.params.userId);
+  const groups = loadGroups();
+  const group = groups.find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group) return res.status(404).json({ message: 'Group not found.' });
+  if (!canManageGroup(group, requester)) return res.status(403).json({ message: 'Not allowed to manage this group.' });
+  if ((group.adminIds || []).includes(userId) && group.adminIds.length <= 1) return res.status(400).json({ message: 'The final group admin cannot be removed.' });
+  if (!(group.memberIds || []).includes(userId)) return res.status(404).json({ message: 'User is not a group member.' });
+  group.memberIds = group.memberIds.filter((id) => id !== userId);
+  group.adminIds = (group.adminIds || []).filter((id) => id !== userId);
+  saveGroups(groups);
+  saveChannels(loadChannels().map((channel) => channel.groupId === groupId ? { ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== userId) } : channel));
+  addAuditLog('group_member_removed_by_admin', requester.id, 'group', groupId, { userId });
+  return res.json(group);
+});
+
+app.get('/api/groups/my/:userId', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const userId = toId(req.params.userId);
+  if (!requester || requester.id !== userId) {
+    return res.status(403).json({ message: 'Private group membership access required.' });
+  }
   if (Number.isNaN(userId)) {
     return res.status(400).json({ message: 'Invalid userId.' });
   }
@@ -316,7 +401,7 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
   const groups = loadGroups();
   const requests = loadRequests();
   const groupId = toId(req.params.groupId);
-  const userId = toId(req.body.userId);
+  const userId = toId(req.headers['x-user-id']);
 
   if (Number.isNaN(userId) || Number.isNaN(groupId)) {
     return res.status(400).json({ message: 'Invalid userId or groupId.' });
@@ -394,7 +479,11 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
 });
 
 app.get('/api/requests/user/:userId', (req, res) => {
+  const requester = getRequester(req, loadUsers());
   const userId = toId(req.params.userId);
+  if (!requester || requester.id !== userId) {
+    return res.status(403).json({ message: 'Private request history access required.' });
+  }
   if (Number.isNaN(userId)) {
     return res.status(400).json({ message: 'Invalid userId.' });
   }
@@ -455,7 +544,7 @@ app.post('/api/groups/:groupId/join-requests/:requestId/reject', (req, res) => {
 app.post('/api/requests/group', (req, res) => {
   const users = loadUsers();
   const requests = loadRequests();
-  const requesterId = toId(req.body.requesterId);
+  const requesterId = toId(req.headers['x-user-id']);
   const requester = getUserById(users, requesterId);
 
   if (!requester) {
@@ -813,6 +902,7 @@ app.post('/api/groups/:groupId/admins/:userId/demote', (req, res) => {
 });
 
 app.get('/api/groups/:groupId/channels', (req, res) => {
+  const requester = getRequester(req, loadUsers());
   const groupId = toId(req.params.groupId);
   if (Number.isNaN(groupId)) {
     return res.status(400).json({ message: 'Invalid groupId.' });
@@ -821,6 +911,10 @@ app.get('/api/groups/:groupId/channels', (req, res) => {
   const group = loadGroups().find((item) => item.id === groupId);
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
+  }
+
+  if (!requester || !(group.memberIds || []).includes(requester.id) || (group.bannedUserIds || []).includes(requester.id)) {
+    return res.status(403).json({ message: 'Group membership is required.' });
   }
 
   return res.json(loadChannels().filter((channel) => channel.groupId === groupId));
@@ -837,6 +931,27 @@ app.get('/api/groups/:groupId/channels/:channelId', (req, res) => {
   if (!(group.memberIds || []).includes(requester.id) || (group.bannedUserIds || []).includes(requester.id)) return res.status(403).json({ message: 'Group membership is required.' });
   const users = loadUsers().filter((user) => (channel.memberIds || []).includes(user.id)).map(({ password, ...user }) => ({ ...user, isGroupAdmin: (group.adminIds || []).includes(user.id) }));
   return res.json({ ...channel, groupName: group.name, users });
+});
+
+app.post('/api/groups/:groupId/channels/direct', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const name = String(req.body.name || '').trim();
+  const description = String(req.body.description || '').trim();
+  const groups = loadGroups();
+  const group = groups.find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group) return res.status(404).json({ message: 'Group not found.' });
+  if (!canManageGroup(group, requester)) return res.status(403).json({ message: 'Administrator access required.' });
+  if (!name || !description) return res.status(400).json({ message: 'Channel name and description are required.' });
+  const channels = loadChannels();
+  if (channels.some((channel) => channel.groupId === groupId && channel.name.toLowerCase() === name.toLowerCase())) return res.status(409).json({ message: 'A channel with this name already exists.' });
+  const channel = { id: nextId(channels), groupId, name, description, memberIds: [...(group.memberIds || [])] };
+  channels.push(channel);
+  group.channelIds = [...new Set([...(group.channelIds || []), channel.id])];
+  saveChannels(channels); saveGroups(groups);
+  addAuditLog('channel_created_by_admin', requester.id, 'channel', channel.id, { groupId });
+  return res.status(201).json(channel);
 });
 
 app.post('/api/groups/:groupId/channel-requests', (req, res) => {
@@ -1028,6 +1143,24 @@ app.post('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res) 
   return res.json(channel);
 });
 
+app.post('/api/groups/:groupId/channels/:channelId/join', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const channelId = toId(req.params.channelId);
+  const groups = loadGroups();
+  const group = groups.find((item) => item.id === groupId);
+  const channels = loadChannels();
+  const channel = channels.find((item) => item.id === channelId && item.groupId === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group || !channel) return res.status(404).json({ message: 'Channel not found.' });
+  if (!(group.memberIds || []).includes(requester.id) || (group.bannedUserIds || []).includes(requester.id)) return res.status(403).json({ message: 'Group membership is required.' });
+  if ((channel.memberIds || []).includes(requester.id)) return res.status(409).json({ message: 'User is already in this channel.' });
+  channel.memberIds = [...(channel.memberIds || []), requester.id];
+  saveChannels(channels);
+  addAuditLog('channel_joined', requester.id, 'channel', channelId, { groupId });
+  return res.json(channel);
+});
+
 app.delete('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
@@ -1150,6 +1283,60 @@ app.post('/api/groups/:groupId/delete-user-requests', (req, res) => {
   return res.status(201).json(deletionRequest);
 });
 
+app.post('/api/groups/:groupId/delete-requests', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const group = loadGroups().find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
+  const requests = loadRequests();
+  if (requests.some((item) => item.type === 'deleteGroup' && item.groupId === groupId && item.status === 'pending')) return res.status(409).json({ message: 'A pending group deletion request already exists.' });
+  const deletionRequest = { id: nextId(requests), type: 'deleteGroup', requesterId: requester.id, groupId, message: String(req.body.message || '').trim(), status: 'pending', createdAt: new Date().toISOString() };
+  requests.push(deletionRequest); saveRequests(requests);
+  addAuditLog('group_deletion_requested', requester.id, 'group', groupId, {});
+  return res.status(201).json(deletionRequest);
+});
+
+app.get('/api/admin/delete-group-requests', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
+  return res.json(loadRequests().filter((item) => item.type === 'deleteGroup' && item.status === 'pending'));
+});
+
+app.post('/api/admin/delete-group-requests/:requestId/approve', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const requestId = toId(req.params.requestId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
+  const requests = loadRequests();
+  const groupRequest = requests.find((item) => item.id === requestId && item.type === 'deleteGroup' && item.status === 'pending');
+  if (!groupRequest) return res.status(404).json({ message: 'Pending group deletion request not found.' });
+  const groups = loadGroups();
+  const group = groups.find((item) => item.id === groupRequest.groupId);
+  if (!group) return res.status(404).json({ message: 'Group not found.' });
+  const channels = loadChannels().filter((channel) => channel.groupId !== group.id);
+  groupRequest.status = 'approved'; groupRequest.reviewedBy = requester.id; groupRequest.reviewedAt = new Date().toISOString();
+  saveGroups(groups.filter((item) => item.id !== group.id)); saveChannels(channels); saveRequests(requests);
+  addAuditLog('group_deleted', requester.id, 'group', group.id, { requestId });
+  return res.json({ message: 'Group deleted.' });
+});
+
+app.post('/api/admin/delete-group-requests/:requestId/reject', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const requestId = toId(req.params.requestId);
+  const reason = String(req.body.rejectionReason || '').trim();
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
+  if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
+  const requests = loadRequests();
+  const groupRequest = requests.find((item) => item.id === requestId && item.type === 'deleteGroup' && item.status === 'pending');
+  if (!groupRequest) return res.status(404).json({ message: 'Pending group deletion request not found.' });
+  groupRequest.status = 'rejected'; groupRequest.rejectionReason = reason; groupRequest.reviewedBy = requester.id; groupRequest.reviewedAt = new Date().toISOString();
+  saveRequests(requests); addAuditLog('group_deletion_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
+  return res.json({ message: 'Group deletion rejected.' });
+});
+
 app.get('/api/admin/delete-user-requests', (req, res) => {
   const requester = getRequester(req, loadUsers());
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
@@ -1199,6 +1386,13 @@ app.get('/api/admin/audit-logs', (req, res) => {
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
   return res.json(loadAuditLogs().sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+});
+
+app.get('/api/admin/banned-emails', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
+  return res.json(readDataStore().bannedEmails);
 });
 
 app.listen(PORT, () => {

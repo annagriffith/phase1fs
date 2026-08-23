@@ -17,7 +17,7 @@
       "firstName": "Regular",
       "lastName": "User",
       "age": 22,
-      "role": "user",
+      "role": "groupAdmin",
       "banned": false
     },
     {
@@ -37,6 +37,16 @@
       "firstName": "ann",
       "lastName": "ann",
       "age": 22,
+      "role": "user",
+      "banned": false
+    },
+    {
+      "id": 5,
+      "email": "qq@qq.com",
+      "password": "qq",
+      "firstName": "qq",
+      "lastName": "qq",
+      "age": 18,
       "role": "user",
       "banned": false
     }
@@ -76,6 +86,21 @@
       "channelIds": [
         2
       ]
+    },
+    {
+      "id": 3,
+      "name": "it",
+      "description": "aaa",
+      "minimumAge": 18,
+      "themeColor": "#2563eb",
+      "memberIds": [
+        5
+      ],
+      "adminIds": [
+        5
+      ],
+      "channelIds": [],
+      "bannedUserIds": []
     }
   ],
   "channels": [
@@ -146,9 +171,40 @@
       "reviewedBy": 1,
       "reviewedAt": "2026-08-09T07:30:34.386Z",
       "rejectionReason": "Need clearer scope first."
+    },
+    {
+      "id": 5,
+      "type": "joinGroup",
+      "requesterId": 5,
+      "groupId": 1,
+      "status": "pending",
+      "createdAt": "2026-08-23T05:29:00.005Z"
+    },
+    {
+      "id": 6,
+      "type": "joinGroup",
+      "requesterId": 5,
+      "groupId": 2,
+      "status": "rejected",
+      "rejectionReason": "User does not meet the minimum age requirement for this group.",
+      "createdAt": "2026-08-23T05:29:04.919Z",
+      "reviewedAt": "2026-08-23T05:29:04.919Z"
+    },
+    {
+      "id": 7,
+      "type": "createGroup",
+      "requesterId": 5,
+      "proposedName": "it",
+      "description": "aaa",
+      "minimumAge": 18,
+      "themeColor": "#2563eb",
+      "message": "",
+      "status": "approved",
+      "createdAt": "2026-08-23T05:30:31.441Z",
+      "reviewedBy": 1,
+      "reviewedAt": "2026-08-23T05:47:11.647Z"
     }
   ],
-  "bannedEmails": [],
   "auditLogs": [
     {
       "id": 1,
@@ -252,6 +308,51 @@
         "targetUserId": 1
       },
       "createdAt": "2026-08-09T07:30:34.602Z"
+    },
+    {
+      "id": 10,
+      "action": "join_request_created",
+      "actorUserId": 5,
+      "targetType": "group",
+      "targetId": 1,
+      "details": {},
+      "createdAt": "2026-08-23T05:29:00.009Z"
+    },
+    {
+      "id": 11,
+      "action": "join_request_rejected_age",
+      "actorUserId": 5,
+      "targetType": "group",
+      "targetId": 2,
+      "details": {
+        "minimumAge": 20,
+        "userAge": 18
+      },
+      "createdAt": "2026-08-23T05:29:04.921Z"
+    },
+    {
+      "id": 12,
+      "action": "group_request_created",
+      "actorUserId": 5,
+      "targetType": "request",
+      "targetId": 7,
+      "details": {
+        "proposedName": "it"
+      },
+      "createdAt": "2026-08-23T05:30:31.444Z"
+    },
+    {
+      "id": 13,
+      "action": "group_request_approved",
+      "actorUserId": 1,
+      "targetType": "group",
+      "targetId": 3,
+      "details": {
+        "requestId": 7,
+        "requesterId": 5
+      },
+      "createdAt": "2026-08-23T05:47:11.649Z"
     }
-  ]
+  ],
+  "bannedEmails": []
 }
