@@ -9,7 +9,7 @@ import { SuperAdminPage } from './pages/super-admin/super-admin.page';
 import { ChatRoomPage } from './pages/chat-room/chat-room.page';
 import { RequestGroupPage } from './pages/request-group.page';
 import { AdminGroupRequestsPage } from './pages/admin-group-requests.page';
-import { authGuard, roleGuard } from './auth.guard';
+import { authGuard, groupAdminGuard, roleGuard } from './auth.guard';
 
 export const routes: Routes = [
 	{ path: '', pathMatch: 'full', redirectTo: 'login' },
@@ -19,7 +19,7 @@ export const routes: Routes = [
 	{ path: 'profile', component: ProfilePage, canActivate: [authGuard] },
 	{ path: 'groups', component: GroupsPage, canActivate: [authGuard] },
 	{ path: 'request-group', component: RequestGroupPage, canActivate: [authGuard] },
-	{ path: 'group-admin/:groupId', component: GroupAdminPage, canActivate: [authGuard, roleGuard], data: { roles: ['groupAdmin', 'superAdmin'] } },
+	{ path: 'group-admin/:groupId', component: GroupAdminPage, canActivate: [authGuard, groupAdminGuard] },
 	{ path: 'admin/group-requests', component: AdminGroupRequestsPage, canActivate: [authGuard, roleGuard], data: { roles: ['superAdmin'] } },
 	{ path: 'super-admin', component: SuperAdminPage, canActivate: [authGuard, roleGuard], data: { roles: ['superAdmin'] } },
 	{ path: 'chat-room/:groupId/:channelId', component: ChatRoomPage, canActivate: [authGuard] },

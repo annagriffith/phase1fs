@@ -39,7 +39,7 @@ Implemented features:
 - User deletion with permanent email blocking
 - Comprehensive audit logging
 - Role-based access control (user, groupAdmin, superAdmin)
-- Chat room interface with message display and participant tracking
+- Prototype chat room interface with REST-loaded participant tracking; real-time messaging remains Phase 2
 
 ---
 
@@ -87,7 +87,7 @@ The following requirements are based on the assignment specification and lecture
 - Email is treated as the unique identifier for user accounts.
 - Real-time chat via Socket.IO is planned for Phase 2.
 - Messages are stored in memory during a session (Phase 2 will persist to database).
-- Group members see participant list and join notifications in the chat interface.
+- Group members see the current participant list and an entry notification in the chat interface. Real-time join/leave events are Phase 2.
 
 ---
 
@@ -215,7 +215,9 @@ Current implementation uses **Angular 22 with standalone components**. No shared
 | /dashboard | DashboardPage | authGuard | Main user area |
 | /profile | ProfilePage | authGuard | User profile |
 | /groups | GroupsPage | authGuard | Group discovery |
+| /request-group | RequestGroupPage | authGuard | Submit a group creation request |
 | /group-admin/:groupId | GroupAdminPage | authGuard | Group admin console |
+| /admin/group-requests | AdminGroupRequestsPage | authGuard, roleGuard | Review group creation requests |
 | /super-admin | SuperAdminPage | authGuard, roleGuard | Super admin console |
 | /chat-room/:groupId/:channelId | ChatRoomPage | authGuard | Channel chat |
 | ** | — | — | Redirect to /login |

@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, OnInit, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
@@ -228,12 +228,10 @@ import { ApiService } from '../../services/api.service';
     }
   `],
 })
-export class ChatRoomPage implements OnInit, OnDestroy {
+export class ChatRoomPage implements OnInit {
   groupName = 'Loading group...';
   channelName = 'Loading channel...';
   themeColor = '#F97316';
-  private presenceTimer: ReturnType<typeof setInterval> | null = null;
-  private lastUserIds: number[] = [];
   users: { firstName: string; isGroupAdmin: boolean }[] = [];
   messages: { author: string; text: string; isAdmin: boolean }[] = [];
   draftMessage = '';
@@ -248,33 +246,18 @@ export class ChatRoomPage implements OnInit, OnDestroy {
       const storedUser = localStorage.getItem('currentUser');
       const requesterId = storedUser ? Number((JSON.parse(storedUser) as { id: number }).id) : 0;
       if (!groupId || !channelId || !requesterId) return;
-      const refreshPresence = (announceChanges = false) => this.api.getChannelDetails(groupId, channelId, requesterId).subscribe({
+      this.api.getChannelDetails(groupId, channelId, requesterId).subscribe({
         next: (channel) => {
-          const userIds = channel.users.map((user) => user.id).sort((a, b) => a - b);
-          const joined = userIds.filter((id) => !this.lastUserIds.includes(id));
-          const left = this.lastUserIds.filter((id) => !userIds.includes(id));
           this.groupName = channel.groupName;
           this.channelName = channel.name;
           this.themeColor = channel.themeColor || '#F97316';
           this.users = channel.users;
-          if (!this.lastUserIds.length) {
-            this.messages = [{ author: 'System', text: `You joined ${channel.name}. ${channel.users.length} users are currently in this room.`, isAdmin: false }];
-          } else if (announceChanges && (joined.length || left.length)) {
-            const changes = [joined.length ? `${joined.length} user${joined.length === 1 ? '' : 's'} joined.` : '', left.length ? `${left.length} user${left.length === 1 ? '' : 's'} left.` : ''].filter(Boolean).join(' ');
-            this.messages = [...this.messages, { author: 'System', text: changes, isAdmin: false }];
-          }
-          this.lastUserIds = userIds;
+          this.messages = [{ author: 'System', text: `You joined ${channel.name}. ${channel.users.length} users are currently in this room.`, isAdmin: false }];
           this.changeDetector.markForCheck();
         },
         error: () => { this.groupName = 'This group is unavailable'; this.channelName = 'Access denied'; this.users = []; this.changeDetector.markForCheck(); },
       });
-      refreshPresence();
-      this.presenceTimer = setInterval(() => refreshPresence(true), 5000);
     });
-  }
-
-  ngOnDestroy(): void {
-    if (this.presenceTimer) clearInterval(this.presenceTimer);
   }
 
   sendMessage(): void {

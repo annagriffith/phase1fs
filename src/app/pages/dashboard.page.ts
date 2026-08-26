@@ -1,9 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../services/api.service';
-import { SessionService } from '../services/session.service';
 import { Group } from '../models/group';
 import { AppRequest } from '../models/request';
 import { User } from '../models/user';
@@ -13,7 +11,7 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, RouterLink],
   template: `
     <main class="app-shell">
       <header class="topbar">
@@ -541,12 +539,9 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
   ],
 })
 export class DashboardPage implements OnInit {
-  users: User[] = [];
   groups: Group[] = [];
   myGroups: Group[] = [];
   myRequests: AppRequest[] = [];
-  selectedUserId: number | null = null;
-  currentUser: User | null = null;
   loggedInUser: Omit<User, 'password'> | null = null;
   activeView: DashboardView = 'discover';
   message = '';
@@ -558,7 +553,6 @@ export class DashboardPage implements OnInit {
 
   constructor(
     private readonly api: ApiService,
-    private readonly session: SessionService,
     private readonly router: Router,
     private readonly changeDetector: ChangeDetectorRef
   ) {}
@@ -573,29 +567,14 @@ export class DashboardPage implements OnInit {
       }
     }
 
-    this.api.getUsers().subscribe({
-      next: (users) => {
-        this.users = users;
-        this.selectedUserId = this.loggedInUser?.id ?? this.session.getCurrentUserId() ?? null;
-        this.updateCurrentUser();
-        this.loadDiscover();
-        this.loadMyGroups();
-        this.loadMyRequests();
-        this.changeDetector.markForCheck();
-      },
-      error: () => {
-        this.message = 'Failed to load users.';
-      },
-    });
-  }
-
-  onUserChange(): void {
-    if (this.selectedUserId !== null) {
-      this.session.setCurrentUserId(this.selectedUserId);
+    if (!this.loggedInUser?.id) {
+      this.message = 'Unable to identify the current user.';
+      return;
     }
-    this.updateCurrentUser();
+    this.loadDiscover();
     this.loadMyGroups();
     this.loadMyRequests();
+    this.changeDetector.markForCheck();
   }
 
   loadDiscover(): void {
@@ -611,11 +590,11 @@ export class DashboardPage implements OnInit {
   }
 
   loadMyGroups(): void {
-    if (!this.selectedUserId) {
+    if (!this.loggedInUser?.id) {
       return;
     }
 
-    this.api.getMyGroups(this.selectedUserId).subscribe({
+    this.api.getMyGroups(this.loggedInUser.id).subscribe({
       next: (groups) => {
         this.myGroups = groups;
         this.changeDetector.markForCheck();
@@ -627,11 +606,11 @@ export class DashboardPage implements OnInit {
   }
 
   loadMyRequests(): void {
-    if (!this.selectedUserId) {
+    if (!this.loggedInUser?.id) {
       return;
     }
 
-    this.api.getUserRequests(this.selectedUserId).subscribe({
+    this.api.getUserRequests(this.loggedInUser.id).subscribe({
       next: (requests) => {
         this.myRequests = requests;
         this.changeDetector.markForCheck();
@@ -643,11 +622,11 @@ export class DashboardPage implements OnInit {
   }
 
   requestJoin(groupId: number): void {
-    if (!this.selectedUserId) {
+    if (!this.loggedInUser?.id) {
       return;
     }
 
-    this.api.createJoinRequest(groupId, this.selectedUserId).subscribe({
+    this.api.createJoinRequest(groupId, this.loggedInUser.id).subscribe({
       next: () => {
         this.message = 'Join request submitted.';
         this.loadMyRequests();
@@ -678,9 +657,5 @@ export class DashboardPage implements OnInit {
   logout(): void {
     localStorage.removeItem('currentUser');
     void this.router.navigate(['/login']);
-  }
-
-  private updateCurrentUser(): void {
-    this.currentUser = this.users.find((user) => user.id === this.selectedUserId) ?? null;
   }
 }

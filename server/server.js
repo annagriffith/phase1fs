@@ -125,7 +125,7 @@ function isGroupAdmin(group, userId) {
 }
 
 function canManageGroup(group, requester) {
-  return requester.role === 'superAdmin' || isGroupAdmin(group, requester.id);
+  return isGroupAdmin(group, requester.id);
 }
 
 function requireRequester(req, users) {
@@ -255,21 +255,7 @@ app.get('/api/groups', (req, res) => {
 });
 
 app.post('/api/groups', (req, res) => {
-  const requester = requireRequester(req, loadUsers());
-  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
-  if (!['groupAdmin', 'superAdmin'].includes(requester.role)) return res.status(403).json({ message: 'Administrator access required.' });
-  const name = String(req.body.name || '').trim();
-  const description = String(req.body.description || '').trim();
-  const minimumAge = toId(req.body.minimumAge);
-  const themeColor = String(req.body.themeColor || '').trim();
-  if (!name || !description || Number.isNaN(minimumAge) || !themeColor) return res.status(400).json({ message: 'Group fields are required.' });
-  const data = readDataStore();
-  if (data.groups.some((group) => group.name.toLowerCase() === name.toLowerCase())) return res.status(409).json({ message: 'A group with this name already exists.' });
-  const group = { id: nextId(data.groups), name, description, minimumAge, themeColor, memberIds: [requester.id], adminIds: [requester.id], channelIds: [], bannedUserIds: [] };
-  data.groups.push(group);
-  writeDataStore(data);
-  addAuditLog('group_created_by_admin', requester.id, 'group', group.id, {});
-  return res.status(201).json(group);
+  return res.status(405).json({ message: 'Groups must be created by approving a group request.' });
 });
 
 app.delete('/api/groups/:groupId', (req, res) => {

@@ -1,5 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
+import { catchError, map, of } from 'rxjs';
+import { ApiService } from './services/api.service';
 
 export const authGuard: CanActivateFn = () => {
   const hasCurrentUser = localStorage.getItem('currentUser') !== null;
@@ -23,4 +25,24 @@ export const roleGuard: CanActivateFn = (route) => {
     localStorage.removeItem('currentUser');
     return inject(Router).parseUrl('/login');
   }
+};
+
+export const groupAdminGuard: CanActivateFn = (route) => {
+  const router = inject(Router);
+  const api = inject(ApiService);
+  const storedUser = localStorage.getItem('currentUser');
+  const groupId = Number(route.paramMap.get('groupId'));
+  if (!storedUser || !Number.isInteger(groupId)) {
+    return router.parseUrl('/dashboard');
+  }
+
+  const user = JSON.parse(storedUser) as { id: number; role?: string };
+  if (user.role === 'superAdmin') {
+    return true;
+  }
+
+  return api.getGroupDetails(groupId, user.id).pipe(
+    map((group) => group.adminIds.includes(user.id) ? true : router.parseUrl('/dashboard')),
+    catchError(() => of(router.parseUrl('/dashboard')))
+  );
 };

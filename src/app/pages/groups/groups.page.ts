@@ -79,6 +79,14 @@ import { ApiService } from '../../services/api.service';
                 <div class="group-footer">
                   <small>{{ group.memberIds.length }} members • Min. age {{ group.minimumAge }}</small>
                 </div>
+                <div *ngIf="isMember(group)" class="member-tools">
+                  <div class="channel-links" *ngIf="channelsByGroup[group.id]?.length; else noChannels">
+                    <a *ngFor="let channel of channelsByGroup[group.id]" [routerLink]="['/chat-room', group.id, channel.id]"># {{ channel.name }}</a>
+                  </div>
+                  <ng-template #noChannels><small>No chat rooms yet.</small></ng-template>
+                  <button type="button" class="btn-secondary" (click)="proposeChannel(group.id)">Propose Channel</button>
+                  <a *ngIf="isAdmin(group)" class="admin-link" [routerLink]="['/group-admin', group.id]">Manage Group</a>
+                </div>
                 <div class="group-actions">
                   <span *ngIf="isPending(group)" class="badge badge-pending">Pending</span>
                   <span *ngIf="!isMember(group) && !isPending(group) && !isEligible(group)" class="badge badge-unavailable">Age restricted</span>
@@ -406,6 +414,34 @@ import { ApiService } from '../../services/api.service';
         gap: 8px;
       }
 
+      .member-tools {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding-top: 4px;
+        border-top: 1px solid var(--grey-lighter);
+      }
+
+      .channel-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .channel-links a,
+      .admin-link {
+        color: var(--primary-orange);
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+
+      .channel-links a:hover,
+      .admin-link:hover {
+        text-decoration: underline;
+      }
+
       .group-actions button {
         flex: 1;
         padding: 8px 12px;
@@ -542,6 +578,7 @@ export class GroupsPage implements OnInit {
   }
 
   isMember(group: Group): boolean { return this.currentUserId !== null && group.memberIds.includes(this.currentUserId); }
+  isAdmin(group: Group): boolean { return this.currentUserId !== null && (group.adminIds || []).includes(this.currentUserId); }
   isPending(group: Group): boolean { return this.pendingGroupIds.has(group.id); }
   isEligible(group: Group): boolean { return this.currentUserAge === null || this.currentUserAge >= Number(group.minimumAge || 0); }
   get filteredGroups(): Group[] {
@@ -580,8 +617,12 @@ export class GroupsPage implements OnInit {
   }
 
   viewGroup(groupId: number): void {
-    // Navigate to group details or chat for this group
-    window.location.href = `/groups/${groupId}`;
+    const channel = (this.channelsByGroup[groupId] || [])[0];
+    if (!channel) {
+      this.message = 'This group has no chat rooms yet.';
+      return;
+    }
+    window.location.href = `/chat-room/${groupId}/${channel.id}`;
   }
 
   logout(): void {
