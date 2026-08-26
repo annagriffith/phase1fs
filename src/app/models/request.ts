@@ -18,4 +18,6 @@ export interface AppRequest {
   createdAt: string;
   reviewedAt?: string;
   reviewedBy?: number;
+  requesterName?: string;
+  requesterEmail?: string;
 }

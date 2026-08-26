@@ -243,8 +243,8 @@ export class ApiService {
     return this.http.post<{ message: string }>(`${this.baseUrl}/admin/delete-group-requests/${requestId}/reject`, { rejectionReason }, { headers: this.asRequesterHeader(requesterId) });
   }
 
-  getAdminUsers(requesterId: number): Observable<(User & { groupIds: number[]; channelIds: number[] })[]> {
-    return this.http.get<(User & { groupIds: number[]; channelIds: number[] })[]>(`${this.baseUrl}/admin/users`, {
+  getAdminUsers(requesterId: number): Observable<(User & { groupIds: number[]; channelIds: number[]; groupBanned?: boolean })[]> {
+    return this.http.get<(User & { groupIds: number[]; channelIds: number[]; groupBanned?: boolean })[]>(`${this.baseUrl}/admin/users`, {
       headers: this.asRequesterHeader(requesterId),
     });
   }

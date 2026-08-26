@@ -11,35 +11,54 @@ import { ApiService } from '../../services/api.service';
   template: `
     <main class="login-page">
       <section class="brand-panel" aria-label="Better Chat introduction">
-        <div class="graduation-cap" aria-hidden="true"><span></span></div>
-        <h1>Better Chat</h1>
-        <p>Connect. Chat. Belong.</p>
+        <div class="brand-content">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="32" cy="32" r="30" fill="currentColor" opacity="0.1"/>
+              <path d="M32 16C28 16 25 19 25 23V33C25 37 28 40 32 40C36 40 39 37 39 33V23C39 19 36 16 32 16Z" fill="currentColor"/>
+              <circle cx="32" cy="44" r="2" fill="currentColor"/>
+            </svg>
+          </div>
+          <h1>Better Chat</h1>
+          <p class="tagline">Connect. Chat. Belong.</p>
+        </div>
       </section>
 
       <section class="login-panel">
-        <div class="login-content">
-          <h2>Welcome Back!</h2>
-          <p class="subtitle">Sign in to continue</p>
-
-          <form class="login-form" (ngSubmit)="login()">
-            <label for="email">Email Address</label>
-            <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="Email Address" />
-
-            <label for="password">Password</label>
-            <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="Password" />
-
-            <a class="forgot-link" href="#">Forgot password?</a>
-            <button type="submit">Login</button>
-            <p *ngIf="errorMessage" class="error-message">{{ errorMessage }}</p>
-          </form>
-
-          <div class="demo-logins">
-            <p>Demo accounts</p>
-            <p>Regular User: user1@bettercampus.com / user123</p>
-            <p>Super Admin: superadmin@bettercampus.com / admin123</p>
+        <div class="login-card">
+          <div class="login-header">
+            <h2>Welcome Back</h2>
+            <p class="subtitle">Sign in to your account</p>
           </div>
 
-          <p class="register-link">Don't have an account? <a routerLink="/register">Register</a></p>
+          <form class="login-form" (ngSubmit)="login()">
+            <div class="form-group">
+              <label for="email">Email</label>
+              <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="you@example.com" />
+            </div>
+
+            <div class="form-group">
+              <label for="password">Password</label>
+              <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="••••••••" />
+            </div>
+
+            <button type="submit" class="btn-sign-in">Sign In</button>
+
+            <div *ngIf="errorMessage" class="alert alert-error">{{ errorMessage }}</div>
+          </form>
+
+          <div class="divider"></div>
+
+          <div class="footer-actions">
+            <p class="footer-text">Don't have an account? <a routerLink="/register">Sign up</a></p>
+          </div>
+
+          <div class="demo-note" aria-label="Demo accounts for testing">
+            <small><strong>Demo accounts:</strong></small>
+            <small>Group Admin: user1@bettercampus.com / user123</small>
+            <small>Regular User: younguser@bettercampus.com / user123</small>
+            <small>Super Admin: superadmin@bettercampus.com / admin123</small>
+          </div>
         </div>
       </section>
     </main>
@@ -49,191 +68,204 @@ import { ApiService } from '../../services/api.service';
       .login-page {
         min-height: 100vh;
         display: flex;
-        background: #f4f7f9;
-      }
-
-      .brand-panel,
-      .login-panel {
-        min-height: 100vh;
-        box-sizing: border-box;
+        background: var(--bg-light);
       }
 
       .brand-panel {
-        width: 40%;
+        flex: 1;
         display: flex;
-        flex-direction: column;
         align-items: center;
         justify-content: center;
-        border: 0;
-        border-radius: 18px 0 0 18px;
-        background: #ffffff;
-        box-shadow: 0 18px 50px rgba(23, 32, 42, 0.08);
-        color: #111111;
+        padding: 40px;
+        background: linear-gradient(135deg, rgba(249, 115, 22, 0.05) 0%, rgba(249, 115, 22, 0.02) 100%);
+        border-right: 1px solid var(--grey-lighter);
+      }
+
+      .brand-content {
+        text-align: center;
+        max-width: 400px;
+      }
+
+      .brand-icon {
+        margin-bottom: 32px;
+        color: var(--primary-orange);
+        display: flex;
+        justify-content: center;
+      }
+
+      .brand-icon svg {
+        width: 80px;
+        height: 80px;
+      }
+
+      .brand-panel h1 {
+        font-size: 40px;
+        font-weight: 700;
+        margin: 0 0 16px 0;
+        color: var(--dark);
+      }
+
+      .tagline {
+        font-size: 18px;
+        color: var(--grey);
+        margin: 0;
       }
 
       .login-panel {
-        width: 60%;
+        flex: 1;
         display: flex;
+        align-items: center;
         justify-content: center;
-        border: 0;
-        border-radius: 0 18px 18px 0;
-        background: #ffffff;
-        box-shadow: 0 18px 50px rgba(23, 32, 42, 0.08);
+        padding: 40px;
       }
 
-      .login-content {
-        width: min(74%, 430px);
-        padding-top: 10.5rem;
+      .login-card {
+        width: 100%;
+        max-width: 400px;
       }
 
-      .graduation-cap {
-        width: 88px;
-        height: 48px;
-        position: relative;
-        margin-bottom: 1.5rem;
-        border: 3px solid #111111;
-        transform: perspective(80px) rotateX(12deg) rotateZ(-1deg);
-        clip-path: polygon(50% 0, 100% 32%, 50% 64%, 0 32%);
+      .login-header {
+        margin-bottom: 32px;
       }
 
-      .graduation-cap span {
-        position: absolute;
-        width: 42px;
-        height: 22px;
-        left: 20px;
-        top: 28px;
-        border: 3px solid #111111;
-        border-top: 0;
-        border-radius: 0 0 50% 50%;
-      }
-
-      h1 {
-        margin: 0;
-        font-size: clamp(2.5rem, 4vw, 3.4rem);
-        font-weight: 400;
-        letter-spacing: -0.04em;
-      }
-
-      .brand-panel p {
-        margin: 1rem 0 0;
-        font-size: 1.25rem;
-        letter-spacing: 0.02em;
-      }
-
-      h2 {
-        margin: 0;
-        font-size: 2rem;
-        letter-spacing: -0.03em;
+      .login-header h2 {
+        font-size: 24px;
+        font-weight: 700;
+        margin: 0 0 8px 0;
+        color: var(--dark);
       }
 
       .subtitle {
-        margin: 0.5rem 0 2.25rem;
-        color: #333333;
-        font-size: 1.05rem;
+        font-size: 14px;
+        color: var(--grey);
+        margin: 0;
       }
 
       .login-form {
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: 20px;
       }
 
-      label {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0 0 0 0);
+      .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
       }
 
-      input {
-        width: 100%;
-        box-sizing: border-box;
-        padding: 0.95rem 1rem;
-        border: 1px solid #d4dce4;
-        border-radius: 8px;
-        font: inherit;
-        font-size: 1rem;
+      .form-group label {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--dark);
       }
 
-      button {
-        margin-top: 1rem;
-        padding: 0.95rem 1rem;
+      .form-group input {
+        padding: 12px 14px;
+        border: 1px solid var(--grey-lighter);
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        transition: border-color 160ms ease;
+        background-color: var(--bg-white);
+      }
+
+      .form-group input:focus {
+        outline: none;
+        border-color: var(--primary-orange);
+        box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
+      }
+
+      .btn-sign-in {
+        background-color: var(--primary-orange);
+        color: white;
         border: none;
-        border-radius: 8px;
-        background: #2563eb;
-        color: #ffffff;
-        font: inherit;
-        font-size: 1rem;
+        border-radius: var(--radius-md);
+        padding: 12px 16px;
+        font-size: 14px;
+        font-weight: 600;
         cursor: pointer;
+        height: 44px;
+        transition: background-color 160ms ease;
+        margin-top: 8px;
       }
 
-      .forgot-link,
-      .register-link {
-        color: #111111;
+      .btn-sign-in:hover {
+        background-color: #EA580C;
       }
 
-      .demo-logins {
-        margin-top: 2rem;
-        padding-top: 1rem;
-        border-top: 1px solid #e1e6eb;
+      .btn-sign-in:active {
+        background-color: #DC2626;
       }
 
-      .demo-logins p {
-        margin: 0 0 0.65rem;
-        font-size: 0.85rem;
-        font-weight: 600;
+      .divider {
+        height: 1px;
+        background-color: var(--grey-lighter);
+        margin: 24px 0;
       }
 
-      .forgot-link {
-        margin-top: 0.25rem;
-        font-size: 0.9rem;
-        font-weight: 600;
+      .footer-actions {
+        display: flex;
+        justify-content: center;
+        margin-bottom: 24px;
       }
 
-      .error-message {
+      .footer-text {
+        font-size: 14px;
+        color: var(--grey);
         margin: 0;
-        color: #b91c1c;
       }
 
-      .register-link {
-        margin: 1.25rem 0 0;
-        font-size: 0.95rem;
+      .footer-text a {
+        color: var(--primary-orange);
+        text-decoration: none;
+        font-weight: 600;
       }
 
-      a {
-        color: inherit;
+      .footer-text a:hover {
         text-decoration: underline;
       }
 
-      @media (max-width: 700px) {
+      .demo-note {
+        background-color: #FEF3C7;
+        border: 1px solid #FCD34D;
+        border-radius: var(--radius-md);
+        padding: 12px 14px;
+      }
+
+      .demo-note small {
+        display: block;
+        font-size: 12px;
+        color: #78350F;
+        line-height: 1.5;
+      }
+
+      .alert {
+        padding: 12px 14px;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+      }
+
+      .alert-error {
+        background-color: var(--danger-light);
+        color: #7F1D1D;
+      }
+
+      @media (max-width: 768px) {
         .login-page {
           flex-direction: column;
         }
 
-        .brand-panel,
-        .login-panel {
-          width: 100%;
-          min-height: auto;
-          border: 0;
-          border-radius: 14px;
-        }
-
         .brand-panel {
-          padding: 4rem 1.5rem 3rem;
+          border-right: none;
+          border-bottom: 1px solid var(--grey-lighter);
+          padding: 40px 24px;
         }
 
         .login-panel {
-          padding: 3rem 1.5rem 4rem;
+          padding: 40px 24px;
         }
 
-        .login-content {
-          width: min(100%, 430px);
-          padding-top: 0;
-        }
-
-        h2 {
-          font-size: 1.75rem;
+        .brand-panel h1 {
+          font-size: 32px;
         }
       }
     `,

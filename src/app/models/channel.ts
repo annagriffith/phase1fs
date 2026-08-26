@@ -4,4 +4,5 @@ export interface Channel {
   name: string;
   description: string;
   memberIds: number[];
+  themeColor?: string;
 }

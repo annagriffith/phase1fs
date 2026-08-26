@@ -11,54 +11,492 @@ import { ApiService } from '../../services/api.service';
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
-    <main class="groups-shell">
-      <header class="topbar"><a routerLink="/dashboard">Better Chat</a><div class="account-tools"><span class="bell">&#x25CB;</span><span class="avatar">U</span><span>User</span></div></header>
-      <div class="workspace">
-        <nav class="sidebar"><a routerLink="/dashboard">Dashboard</a><a class="active" routerLink="/groups">Groups</a><a routerLink="/dashboard">Requests</a><a routerLink="/profile">Profile</a><a routerLink="/login">Logout</a></nav>
-        <section class="groups-content">
-          <div class="search-row"><input aria-label="Search groups" [(ngModel)]="searchTerm" placeholder="Search groups" /><a routerLink="/request-group">Request a group</a></div>
-          <p *ngIf="message" class="message">{{ message }}</p>
-          <div class="group-list">
-            <article *ngFor="let group of filteredGroups" class="group-card">
-              <div class="group-image" aria-hidden="true"></div><div><h2>{{ group.name }}</h2><p>{{ group.description }}</p><small>Minimum age: {{ group.minimumAge }}</small><div *ngIf="isMember(group)"><ng-container *ngFor="let channel of channelsByGroup[group.id]"><a *ngIf="channel.memberIds.includes(currentUserId || 0)" [routerLink]="['/chat-room', group.id, channel.id]">Open {{ channel.name }}</a><button *ngIf="!channel.memberIds.includes(currentUserId || 0)" type="button" (click)="joinChannel(group.id, channel.id)">Join {{ channel.name }}</button></ng-container></div></div><div class="group-actions"><span *ngIf="isPending(group)" class="pending">Pending</span><button *ngIf="!isMember(group) && !isPending(group)" type="button" (click)="requestJoin(group.id)">Request to join</button><button *ngIf="isMember(group)" type="button" (click)="proposeChannel(group.id)">Propose channel</button></div>
-            </article>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="topbar-brand">
+          <div class="topbar-brand-icon">B</div>
+          <span>Better Chat</span>
+        </div>
+
+        <div class="topbar-tools">
+          <button class="icon-button" type="button" aria-label="Notifications">🔔</button>
+          <div class="user-avatar">U</div>
+          <div class="user-info">
+            <span>User</span>
           </div>
-          <p *ngIf="myGroups.length === 0 && availableGroups.length === 0">No groups are available.</p>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <nav class="sidebar" aria-label="Main navigation">
+          <div class="sidebar-brand">
+            <div class="sidebar-brand-icon">B</div>
+            <span class="sidebar-brand-text">Better Chat</span>
+          </div>
+
+          <div class="nav-list">
+            <a routerLink="/dashboard" class="nav-link">
+              <span class="nav-icon">📊</span>
+              <span>Dashboard</span>
+            </a>
+            <a routerLink="/groups" class="nav-link active">
+              <span class="nav-icon">👥</span>
+              <span>Groups</span>
+            </a>
+            <a routerLink="/request-group" class="nav-link">
+              <span class="nav-icon">➕</span>
+              <span>Requests</span>
+            </a>
+            <a routerLink="/profile" class="nav-link">
+              <span class="nav-icon">⚙️</span>
+              <span>Settings</span>
+            </a>
+            <a href="#" class="nav-link nav-link-logout" (click)="$event.preventDefault(); logout()">
+              <span class="nav-icon">🚪</span>
+              <span>Logout</span>
+            </a>
+          </div>
+        </nav>
+
+        <section class="content">
+          <div class="main-content">
+            <div class="page-header">
+              <h1>Groups</h1>
+              <p class="page-subtitle">Discover communities and join conversations</p>
+            </div>
+
+            <div class="search-controls">
+              <input class="search-input" [(ngModel)]="searchTerm" placeholder="Search groups..." aria-label="Search groups" />
+              <button type="button" class="btn-primary" routerLink="/request-group">Request Group</button>
+            </div>
+
+            <div *ngIf="message" class="alert alert-error">{{ message }}</div>
+
+            <div class="group-grid">
+              <article *ngFor="let group of filteredGroups" class="group-card card">
+                <h3>{{ group.name }}</h3>
+                <p>{{ group.description }}</p>
+                <div class="group-footer">
+                  <small>{{ group.memberIds.length }} members • Min. age {{ group.minimumAge }}</small>
+                </div>
+                <div class="group-actions">
+                  <span *ngIf="isPending(group)" class="badge badge-pending">Pending</span>
+                  <span *ngIf="!isMember(group) && !isPending(group) && !isEligible(group)" class="badge badge-unavailable">Age restricted</span>
+                  <button *ngIf="!isMember(group) && !isPending(group) && isEligible(group)" type="button" class="btn-primary" (click)="requestJoin(group.id)">Request to Join</button>
+                  <button *ngIf="isMember(group)" type="button" class="btn-secondary" (click)="viewGroup(group.id)">View Group</button>
+                </div>
+              </article>
+            </div>
+
+            <div *ngIf="filteredGroups.length === 0" class="empty-state">
+              <p>No groups found</p>
+            </div>
+          </div>
         </section>
       </div>
     </main>
   `,
   styles: [
     `
-      .groups-shell { min-height: 100vh; color: #17202a; background: #f4f7f9; }
-      .topbar { height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 3.2%; border: 0; background: #ffffff; box-shadow: 0 1px 0 #dfe5ea; box-sizing: border-box; }
-      .topbar > a { color: inherit; text-decoration: none; font-size: 1.25rem; font-weight: 600; }
-      .account-tools { display: flex; align-items: center; gap: .7rem; }
-      .bell { font-size: 1.7rem; }
-      .avatar { width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid #222; border-radius: 50%; }
-      .workspace { display: grid; grid-template-columns: 185px 1fr; min-height: calc(100vh - 60px); }
-      .sidebar { display: flex; flex-direction: column; gap: .25rem; padding: 1rem .5rem; border-right: 1px solid #dfe5ea; background: #ffffff; }
-      .sidebar a { padding: .8rem 1rem; color: inherit; text-decoration: none; }
-      .sidebar a.active, .sidebar a:hover { background: #e8e8e8; }
-      .groups-content { padding: 2rem 4%; }
-      .search-row { display: flex; gap: 1rem; margin-bottom: 1.25rem; }
-      .search-row input { flex: 1; padding: .8rem 1rem; border: 1px solid #999; font: inherit; }
-      .search-row a { padding: .8rem 1rem; border: 1px solid #777; color: inherit; text-decoration: none; }
-      .group-list { display: grid; gap: .75rem; }
-      .group-card { display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: 1rem; min-height: 90px; padding: .8rem; border: 1px solid #dfe5ea; border-radius: 12px; background: #ffffff; box-shadow: 0 8px 20px rgba(23,32,42,.05); box-sizing: border-box; }
-      .group-image { width: 54px; height: 54px; border: 0; border-radius: 10px; background: #eaf1ff; }
-      .group-card h2 { margin: 0 0 .3rem; font-size: 1rem; }
-      .group-card p { margin: 0 0 .45rem; font-size: .8rem; }
-      .group-card small { font-size: .7rem; }
-      .group-card a { padding: .55rem 1rem; border: 1px solid #777; color: inherit; text-decoration: none; font-size: .8rem; }
-      .group-card button { padding: .55rem .7rem; border: 1px solid #cbd6e0; border-radius: 8px; background: #fff; color: #17202a; font: inherit; font-size: .75rem; cursor: pointer; }
-      .group-card a { display:block; margin-top:.4rem; color:#111; font-size:.75rem; }
-      .group-actions { display:flex; flex-direction:column; gap:.35rem; }
-      .message { color: #8b1e1e; }
-      @media (max-width: 700px) {
-        .workspace { grid-template-columns: 1fr; }
-        .sidebar { flex-direction: row; overflow-x: auto; }
-        .search-row { flex-direction: column; }
+      /* Reuse app-shell layout styles from app.css */
+      .app-shell {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+      }
+
+      .topbar {
+        height: var(--header-height);
+        background-color: var(--bg-white);
+        border-bottom: 1px solid var(--grey-lighter);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 var(--content-padding);
+        position: sticky;
+        top: 0;
+        z-index: 100;
+      }
+
+      .topbar-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--dark);
+      }
+
+      .topbar-brand-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: var(--radius-md);
+        background: linear-gradient(135deg, var(--primary-orange), var(--orange-light));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-weight: 700;
+      }
+
+      .topbar-tools {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .icon-button {
+        background: none;
+        border: none;
+        font-size: 20px;
+        cursor: pointer;
+        padding: 8px;
+        border-radius: var(--radius-md);
+        transition: background-color 160ms ease;
+      }
+
+      .icon-button:hover {
+        background-color: var(--bg-light);
+      }
+
+      .user-avatar {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--primary-orange), var(--orange-light));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-weight: 600;
+        font-size: 14px;
+      }
+
+      .user-info {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--dark);
+        font-size: 14px;
+      }
+
+      .workspace {
+        display: flex;
+        flex: 1;
+      }
+
+      .sidebar {
+        width: var(--sidebar-width);
+        background-color: var(--bg-white);
+        border-right: 1px solid var(--grey-lighter);
+        padding: var(--content-padding);
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        overflow-y: auto;
+      }
+
+      .sidebar-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 8px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--grey-lighter);
+      }
+
+      .sidebar-brand-icon {
+        width: 36px;
+        height: 36px;
+        border-radius: var(--radius-md);
+        background: linear-gradient(135deg, var(--primary-orange), var(--orange-light));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-weight: 700;
+        font-size: 14px;
+      }
+
+      .sidebar-brand-text {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--dark);
+      }
+
+      .nav-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex: 1;
+      }
+
+      .nav-link {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 16px;
+        color: var(--charcoal);
+        text-decoration: none;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        font-weight: 500;
+        transition: all 160ms ease;
+        border-left: 3px solid transparent;
+      }
+
+      .nav-link:hover {
+        background-color: var(--bg-light);
+        color: var(--primary-orange);
+      }
+
+      .nav-link.active {
+        background-color: var(--orange-soft);
+        color: var(--primary-orange);
+        border-left-color: var(--primary-orange);
+        font-weight: 600;
+      }
+
+      .nav-icon {
+        width: 20px;
+        height: 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+      }
+
+      .nav-link-logout {
+        margin-top: auto;
+        border-top: 1px solid var(--grey-lighter);
+        padding-top: 16px;
+      }
+
+      .content {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        padding: var(--content-padding);
+        overflow-y: auto;
+      }
+
+      .main-content {
+        max-width: var(--max-content-width);
+        margin: 0 auto;
+        width: 100%;
+      }
+
+      .page-header {
+        margin-bottom: var(--section-spacing);
+      }
+
+      .page-header h1 {
+        font-size: 28px;
+        font-weight: 700;
+        margin: 0 0 8px 0;
+      }
+
+      .page-subtitle {
+        font-size: 14px;
+        color: var(--grey);
+        margin: 0;
+      }
+
+      .search-controls {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 24px;
+      }
+
+      .search-input {
+        flex: 1;
+        padding: 12px 14px;
+        border: 1px solid var(--grey-lighter);
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        height: 44px;
+      }
+
+      .search-input:focus {
+        outline: none;
+        border-color: var(--primary-orange);
+        box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
+      }
+
+      .btn-primary {
+        background-color: var(--primary-orange);
+        color: white;
+        border: none;
+        border-radius: var(--radius-md);
+        padding: 10px 16px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        height: 44px;
+        white-space: nowrap;
+      }
+
+      .btn-primary:hover {
+        background-color: #EA580C;
+      }
+
+      .btn-secondary {
+        background-color: transparent;
+        border: 1px solid var(--primary-orange);
+        color: var(--primary-orange);
+        border-radius: var(--radius-md);
+        padding: 8px 12px;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+        height: auto;
+      }
+
+      .btn-secondary:hover {
+        background-color: var(--orange-soft);
+      }
+
+      .alert {
+        padding: 12px 14px;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        margin-bottom: 16px;
+      }
+
+      .alert-error {
+        background-color: var(--danger-light);
+        color: #7F1D1D;
+      }
+
+      .group-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 16px;
+      }
+
+      .group-card {
+        background: var(--bg-white);
+        border: 1px solid var(--grey-lighter);
+        border-radius: var(--radius-lg);
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .group-card h3 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .group-card p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--grey);
+      }
+
+      .group-footer {
+        font-size: 12px;
+        color: var(--grey);
+      }
+
+      .group-actions {
+        display: flex;
+        gap: 8px;
+      }
+
+      .group-actions button {
+        flex: 1;
+        padding: 8px 12px;
+        font-size: 14px;
+      }
+
+      .badge {
+        display: inline-block;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 8px;
+        border-radius: var(--radius-sm);
+        text-transform: capitalize;
+      }
+
+      .badge-pending {
+        background-color: var(--warning-light);
+        color: #78350F;
+      }
+
+      .badge-unavailable {
+        background-color: var(--danger-light);
+        color: #7F1D1D;
+      }
+
+      .empty-state {
+        text-align: center;
+        padding: 60px 20px;
+        color: var(--grey);
+      }
+
+      @media (max-width: 1024px) {
+        .sidebar {
+          width: 180px;
+          padding: 16px;
+        }
+      }
+
+      @media (max-width: 768px) {
+        .workspace {
+          flex-direction: column;
+        }
+
+        .sidebar {
+          width: 100%;
+          border-right: none;
+          border-bottom: 1px solid var(--grey-lighter);
+          flex-direction: row;
+          overflow-x: auto;
+          gap: 0;
+          padding: 0;
+        }
+
+        .sidebar-brand {
+          display: none;
+        }
+
+        .nav-list {
+          flex-direction: row;
+          gap: 0;
+          width: 100%;
+        }
+
+        .nav-link {
+          border-left: none;
+          border-bottom: 3px solid transparent;
+          border-radius: 0;
+          padding: 12px 20px;
+        }
+
+        .nav-link.active {
+          border-bottom-color: var(--primary-orange);
+          border-left: none;
+        }
+
+        .nav-link-logout {
+          border-top: none;
+          padding-top: 12px;
+        }
+
+        .search-controls {
+          flex-direction: column;
+        }
+
+        .btn-primary {
+          width: 100%;
+        }
+
+        .group-grid {
+          grid-template-columns: 1fr;
+        }
       }
     `,
   ],
@@ -68,6 +506,7 @@ export class GroupsPage implements OnInit {
   availableGroups: Group[] = [];
   message = '';
   currentUserId: number | null = null;
+  currentUserAge: number | null = null;
   channelsByGroup: Record<number, Channel[]> = {};
   pendingGroupIds = new Set<number>();
   searchTerm = '';
@@ -79,8 +518,9 @@ export class GroupsPage implements OnInit {
 
   ngOnInit(): void {
     const storedUser = localStorage.getItem('currentUser');
-    const currentUser = storedUser ? (JSON.parse(storedUser) as { id: number }) : null;
+    const currentUser = storedUser ? (JSON.parse(storedUser) as { id: number; age?: number }) : null;
     this.currentUserId = currentUser?.id ?? null;
+    this.currentUserAge = currentUser?.age ?? null;
 
     if (!currentUser) {
       this.message = 'Unable to identify the current user.';
@@ -103,6 +543,7 @@ export class GroupsPage implements OnInit {
 
   isMember(group: Group): boolean { return this.currentUserId !== null && group.memberIds.includes(this.currentUserId); }
   isPending(group: Group): boolean { return this.pendingGroupIds.has(group.id); }
+  isEligible(group: Group): boolean { return this.currentUserAge === null || this.currentUserAge >= Number(group.minimumAge || 0); }
   get filteredGroups(): Group[] {
     const term = this.searchTerm.trim().toLowerCase();
     const groups = this.myGroups.concat(this.availableGroups);
@@ -112,7 +553,7 @@ export class GroupsPage implements OnInit {
   requestJoin(groupId: number): void {
     if (!this.currentUserId) return;
     this.api.createJoinRequest(groupId, this.currentUserId).subscribe({
-      next: () => { this.message = 'Join request submitted.'; },
+      next: () => { this.pendingGroupIds.add(groupId); this.message = 'Join request submitted. It is pending admin review.'; this.changeDetector.markForCheck(); },
       error: (error) => { this.message = error?.error?.message || 'Join request failed.'; },
     });
   }
@@ -136,5 +577,15 @@ export class GroupsPage implements OnInit {
       next: () => { this.message = 'Channel request submitted.'; },
       error: (error) => { this.message = error?.error?.message || 'Failed to submit channel request.'; },
     });
+  }
+
+  viewGroup(groupId: number): void {
+    // Navigate to group details or chat for this group
+    window.location.href = `/groups/${groupId}`;
+  }
+
+  logout(): void {
+    localStorage.removeItem('currentUser');
+    window.location.href = '/login';
   }
 }

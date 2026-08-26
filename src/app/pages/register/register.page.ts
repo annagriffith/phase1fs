@@ -10,34 +10,69 @@ import { ApiService } from '../../services/api.service';
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
     <main class="register-page">
-      <section class="register-card">
-        <h1>Better Chat</h1>
-        <h2>Register</h2>
+      <section class="register-panel">
+        <div class="register-card">
+          <div class="register-header">
+            <h1>Better Chat</h1>
+            <h2>Create Account</h2>
+            <p class="subtitle">Join our community today</p>
+          </div>
 
-        <form class="register-form" (ngSubmit)="register()">
-          <label for="firstName">First name</label>
-          <input id="firstName" name="firstName" type="text" [(ngModel)]="firstName" placeholder="Enter your first name" />
+          <form class="register-form" (ngSubmit)="register()">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="firstName">First Name</label>
+                <input id="firstName" name="firstName" type="text" [(ngModel)]="firstName" placeholder="Your first name" />
+              </div>
+              <div class="form-group">
+                <label for="lastName">Last Name</label>
+                <input id="lastName" name="lastName" type="text" [(ngModel)]="lastName" placeholder="Your last name" />
+              </div>
+            </div>
 
-          <label for="lastName">Last name</label>
-          <input id="lastName" name="lastName" type="text" [(ngModel)]="lastName" placeholder="Enter your last name" />
+            <div class="form-group">
+              <label for="email">Email</label>
+              <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="you@example.com" />
+            </div>
 
-          <label for="email">Email</label>
-          <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="Enter your email" />
+            <div class="form-group">
+              <label for="age">Age</label>
+              <input id="age" name="age" type="number" [(ngModel)]="age" placeholder="18" />
+            </div>
 
-          <label for="age">Age</label>
-          <input id="age" name="age" type="number" [(ngModel)]="age" placeholder="Enter your age" />
+            <div class="form-group">
+              <label for="password">Password</label>
+              <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="••••••••" />
+            </div>
 
-          <label for="password">Password</label>
-          <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="Enter your password" />
+            <button type="submit" class="btn-register">Create Account</button>
 
-          <button type="submit">Register</button>
-          <p *ngIf="message" class="message">{{ message }}</p>
-        </form>
+            <div *ngIf="message" [ngClass]="{'alert': true, 'alert-error': message.includes('failed'), 'alert-success': !message.includes('failed')}">
+              {{ message }}
+            </div>
+          </form>
 
-        <p class="login-link">
-          Already have an account?
-          <a routerLink="/login">Login</a>
-        </p>
+          <div class="divider"></div>
+
+          <p class="login-link">
+            Already have an account?
+            <a routerLink="/login">Sign in</a>
+          </p>
+        </div>
+      </section>
+
+      <section class="brand-panel-register" aria-label="Better Chat introduction">
+        <div class="brand-content">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="32" cy="32" r="30" fill="currentColor" opacity="0.1"/>
+              <path d="M32 16C28 16 25 19 25 23V33C25 37 28 40 32 40C36 40 39 37 39 33V23C39 19 36 16 32 16Z" fill="currentColor"/>
+              <circle cx="32" cy="44" r="2" fill="currentColor"/>
+            </svg>
+          </div>
+          <h3>Connect. Chat. Belong.</h3>
+          <p>Join Better Chat and start connecting with communities you care about.</p>
+        </div>
       </section>
     </main>
   `,
@@ -46,87 +81,205 @@ import { ApiService } from '../../services/api.service';
       .register-page {
         min-height: 100vh;
         display: flex;
+        background: var(--bg-light);
+      }
+
+      .register-panel {
+        flex: 1;
+        display: flex;
         align-items: center;
         justify-content: center;
-        padding: 2rem;
-        background: #f4f7f9;
+        padding: 40px;
       }
 
       .register-card {
-        width: min(100%, 34rem);
-        background: #ffffff;
-        border: 1px solid #dfe5ea;
-        border-radius: 16px;
-        padding: 2.5rem;
-        box-shadow: 0 18px 45px rgba(23, 32, 42, 0.08);
+        width: 100%;
+        max-width: 450px;
       }
 
-      h1 {
+      .register-header {
+        margin-bottom: 32px;
+      }
+
+      .register-header h1 {
+        font-size: 28px;
+        font-weight: 700;
+        margin: 0 0 8px 0;
+        color: var(--primary-orange);
+      }
+
+      .register-header h2 {
+        font-size: 24px;
+        font-weight: 700;
+        margin: 0 0 8px 0;
+        color: var(--dark);
+      }
+
+      .subtitle {
+        font-size: 14px;
+        color: var(--grey);
         margin: 0;
-        font-size: 2rem;
-        color: #17202a;
-      }
-
-      h2 {
-        margin: 0.5rem 0 1.5rem;
-        color: #17202a;
       }
 
       .register-form {
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: 20px;
       }
 
-      label {
-        font-weight: 600;
-        color: #17202a;
+      .form-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
       }
 
-      input {
-        width: 100%;
-        padding: 0.75rem 0.9rem;
-        border: 1px solid #d4dce4;
-        border-radius: 8px;
-        font: inherit;
-        box-sizing: border-box;
+      .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
       }
 
-      button {
-        margin-top: 0.5rem;
-        padding: 0.85rem 1rem;
+      .form-group label {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--dark);
+      }
+
+      .form-group input {
+        padding: 12px 14px;
+        border: 1px solid var(--grey-lighter);
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        transition: border-color 160ms ease;
+        background-color: var(--bg-white);
+        height: 44px;
+      }
+
+      .form-group input:focus {
+        outline: none;
+        border-color: var(--primary-orange);
+        box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
+      }
+
+      .btn-register {
+        background-color: var(--primary-orange);
+        color: white;
         border: none;
-        border-radius: 8px;
-        background: #2563eb;
-        color: #ffffff;
-        font: inherit;
+        border-radius: var(--radius-md);
+        padding: 12px 16px;
+        font-size: 14px;
         font-weight: 600;
         cursor: pointer;
+        height: 44px;
+        transition: background-color 160ms ease;
+        margin-top: 8px;
+      }
+
+      .btn-register:hover {
+        background-color: #EA580C;
+      }
+
+      .divider {
+        height: 1px;
+        background-color: var(--grey-lighter);
+        margin: 24px 0;
       }
 
       .login-link {
-        margin: 1.25rem 0 0;
-        color: #66717d;
-      }
-
-      .message {
+        text-align: center;
+        font-size: 14px;
+        color: var(--grey);
         margin: 0;
-        color: #66717d;
       }
 
-      a {
-        color: #2563eb;
+      .login-link a {
+        color: var(--primary-orange);
         text-decoration: none;
         font-weight: 600;
       }
 
-      @media (max-width: 480px) {
-        .register-card {
-          padding: 1.5rem;
+      .login-link a:hover {
+        text-decoration: underline;
+      }
+
+      .alert {
+        padding: 12px 14px;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+      }
+
+      .alert-error {
+        background-color: var(--danger-light);
+        color: #7F1D1D;
+      }
+
+      .alert-success {
+        background-color: var(--success-light);
+        color: #065F46;
+      }
+
+      .brand-panel-register {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px;
+        background: linear-gradient(135deg, rgba(249, 115, 22, 0.05) 0%, rgba(249, 115, 22, 0.02) 100%);
+        border-left: 1px solid var(--grey-lighter);
+      }
+
+      .brand-content {
+        text-align: center;
+        max-width: 350px;
+      }
+
+      .brand-icon {
+        margin-bottom: 24px;
+        color: var(--primary-orange);
+        display: flex;
+        justify-content: center;
+      }
+
+      .brand-icon svg {
+        width: 64px;
+        height: 64px;
+      }
+
+      .brand-content h3 {
+        font-size: 24px;
+        font-weight: 700;
+        margin: 0 0 12px 0;
+        color: var(--dark);
+      }
+
+      .brand-content p {
+        font-size: 14px;
+        color: var(--grey);
+        margin: 0;
+        line-height: 1.6;
+      }
+
+      @media (max-width: 768px) {
+        .register-page {
+          flex-direction: column-reverse;
         }
 
-        h1 {
-          font-size: 1.75rem;
+        .register-panel,
+        .brand-panel-register {
+          border: none;
+          padding: 40px 24px;
+        }
+
+        .register-panel {
+          border-bottom: 1px solid var(--grey-lighter);
+        }
+
+        .brand-panel-register {
+          border-top: 1px solid var(--grey-lighter);
+        }
+
+        .form-row {
+          grid-template-columns: 1fr;
         }
       }
     `,

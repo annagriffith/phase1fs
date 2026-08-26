@@ -10,28 +10,230 @@ import { ApiService } from '../../services/api.service';
   imports: [CommonModule, FormsModule, RouterLink],
     template: `
       <main class="profile-page">
-        <header><a routerLink="/dashboard">Better Chat</a><a routerLink="/dashboard">Back to dashboard</a></header>
-        <section class="profile-card">
+        <header class="topbar-simple">
+          <div class="topbar-back">
+            <a routerLink="/dashboard">← Back to Dashboard</a>
+          </div>
           <h1>My Profile</h1>
-          <p *ngIf="message" class="message">{{ message }}</p>
-          <p *ngIf="loading">Loading profile...</p>
-          <label>Email address</label><input [value]="email" disabled />
-          <label for="firstName">First name</label><input id="firstName" [(ngModel)]="firstName" [disabled]="loading" />
-          <label for="lastName">Last name</label><input id="lastName" [(ngModel)]="lastName" [disabled]="loading" />
-          <label for="age">Age</label><input id="age" type="number" [(ngModel)]="age" [disabled]="loading" />
-          <label for="password">New password</label><input id="password" type="password" [(ngModel)]="password" placeholder="Leave blank to keep current password" />
-          <button type="button" (click)="save()">Save profile</button>
+        </header>
+
+        <section class="profile-container">
+          <div class="profile-card card">
+            <div class="profile-header">
+              <div class="profile-avatar">{{ email?.charAt(0).toUpperCase() || 'U' }}</div>
+              <h2>{{ firstName }} {{ lastName }}</h2>
+            </div>
+
+            <form class="profile-form" (ngSubmit)="save()">
+              <div class="form-group">
+                <label for="email">Email Address</label>
+                <input id="email" type="email" [value]="email" disabled />
+                <small>Your email address cannot be changed</small>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="firstName">First Name</label>
+                  <input id="firstName" type="text" [(ngModel)]="firstName" name="firstName" />
+                </div>
+                <div class="form-group">
+                  <label for="lastName">Last Name</label>
+                  <input id="lastName" type="text" [(ngModel)]="lastName" name="lastName" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="age">Age</label>
+                <input id="age" type="number" [(ngModel)]="age" name="age" />
+              </div>
+
+              <div class="form-group">
+                <label for="password">New Password</label>
+                <input id="password" type="password" [(ngModel)]="password" name="password" placeholder="Leave blank to keep current password" />
+              </div>
+
+              <div *ngIf="message" [ngClass]="{'alert': true, 'alert-success': message.includes('updated'), 'alert-error': message.includes('failed')}">
+                {{ message }}
+              </div>
+
+              <button type="submit" class="btn-primary">Save Changes</button>
+            </form>
+          </div>
         </section>
       </main>
     `,
     styles: [`
-      .profile-page { min-height:100vh; color:#17202a; background:#f4f7f9; }
-      header { height:64px; display:flex; justify-content:space-between; align-items:center; padding:0 4%; border-bottom:1px solid #dfe5ea; background:#ffffff; }
-      header a { color:inherit; text-decoration:none; }
-      .profile-card { width:min(92%,620px); margin:2.5rem auto; padding:2rem; display:flex; flex-direction:column; gap:.55rem; border:1px solid #dfe5ea; border-radius:16px; background:#ffffff; box-shadow:0 14px 35px rgba(23,32,42,.07); }
-      h1 { margin:0 0 1rem; } label { margin-top:.35rem; font-size:.85rem; }
-      input { padding:.8rem; border:1px solid #d4dce4; border-radius:8px; font:inherit; } button { margin-top:1rem; padding:.85rem; border:0; border-radius:8px; background:#2563eb; color:#fff; font:inherit; }
-      .message { color:#276749; }
+      .profile-page {
+        min-height: 100vh;
+        background: var(--bg-light);
+      }
+
+      .topbar-simple {
+        background: var(--bg-white);
+        border-bottom: 1px solid var(--grey-lighter);
+        padding: 24px;
+        display: flex;
+        align-items: center;
+        gap: 32px;
+      }
+
+      .topbar-back a {
+        color: var(--primary-orange);
+        text-decoration: none;
+        font-weight: 500;
+        font-size: 14px;
+      }
+
+      .topbar-back a:hover {
+        text-decoration: underline;
+      }
+
+      .topbar-simple h1 {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 600;
+      }
+
+      .profile-container {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 24px;
+      }
+
+      .profile-card {
+        width: 100%;
+        max-width: 550px;
+        background: var(--bg-white);
+        border: 1px solid var(--grey-lighter);
+        border-radius: var(--radius-lg);
+        padding: 32px;
+      }
+
+      .profile-header {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        margin-bottom: 32px;
+        padding-bottom: 24px;
+        border-bottom: 1px solid var(--grey-lighter);
+      }
+
+      .profile-avatar {
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--primary-orange), var(--orange-light));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-weight: 700;
+        font-size: 32px;
+      }
+
+      .profile-header h2 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+      }
+
+      .profile-form {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .form-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .form-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+
+      .form-group label {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--dark);
+      }
+
+      .form-group input {
+        padding: 12px 14px;
+        border: 1px solid var(--grey-lighter);
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        height: 44px;
+      }
+
+      .form-group input:focus {
+        outline: none;
+        border-color: var(--primary-orange);
+        box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
+      }
+
+      .form-group input:disabled {
+        background-color: var(--bg-light);
+        color: var(--grey);
+      }
+
+      .form-group small {
+        font-size: 12px;
+        color: var(--grey);
+      }
+
+      .btn-primary {
+        background-color: var(--primary-orange);
+        color: white;
+        border: none;
+        border-radius: var(--radius-md);
+        padding: 12px 16px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        height: 44px;
+        margin-top: 8px;
+      }
+
+      .btn-primary:hover {
+        background-color: #EA580C;
+      }
+
+      .alert {
+        padding: 12px 14px;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+      }
+
+      .alert-success {
+        background-color: var(--success-light);
+        color: #065F46;
+      }
+
+      .alert-error {
+        background-color: var(--danger-light);
+        color: #7F1D1D;
+      }
+
+      @media (max-width: 768px) {
+        .topbar-simple {
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 16px;
+        }
+
+        .profile-card {
+          padding: 24px;
+        }
+
+        .form-row {
+          grid-template-columns: 1fr;
+        }
+      }
     `],
 })
 export class ProfilePage implements OnInit {

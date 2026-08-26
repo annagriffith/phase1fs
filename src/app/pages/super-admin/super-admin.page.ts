@@ -12,7 +12,7 @@ import { User } from '../../models/user';
   imports: [CommonModule, RouterLink, FormsModule],
   template: `
     <main class="admin-page">
-      <header><a routerLink="/dashboard">Better Chat</a><a routerLink="/dashboard">Back to dashboard</a></header>
+      <header><a routerLink="/dashboard">Better Chat</a><span><a routerLink="/admin/group-requests">Group requests</a> <a routerLink="/dashboard">Back to dashboard</a></span></header>
       <h1>Super Admin</h1>
       <p *ngIf="message" class="message">{{ message }}</p>
       <section class="summary-grid">
@@ -24,7 +24,7 @@ import { User } from '../../models/user';
       <section class="panel">
         <h2>User Administration</h2>
         <div class="user-row heading"><span>User</span><span>Role / status</span><span>Groups</span><span>Channels</span></div>
-        <div *ngFor="let user of users" class="user-row"><span>{{ user.firstName }} {{ user.lastName }}<br /><small>{{ user.email }}</small></span><span>{{ user.role }}<br /><small>{{ user.banned ? 'Banned' : 'Active' }}</small></span><span>{{ user.groupIds.join(', ') || 'None' }}</span><span>{{ user.channelIds.join(', ') || 'None' }}</span></div>
+        <div *ngFor="let user of users" class="user-row"><span>{{ user.firstName }} {{ user.lastName }}<br /><small>{{ user.email }}</small></span><span>{{ user.role }}<br /><small>{{ user.banned ? 'System banned' : (user.groupBanned ? 'Banned from a group' : 'Active') }}</small></span><span>{{ user.groupIds.join(', ') || 'None' }}</span><span>{{ user.channelIds.join(', ') || 'None' }}</span></div>
         <h3>Permanently blocked emails</h3>
         <p *ngIf="bannedEmails.length === 0" class="blocked-email">None</p>
         <p *ngFor="let email of bannedEmails" class="blocked-email">{{ email }}</p>
@@ -39,29 +39,183 @@ import { User } from '../../models/user';
     </main>
   `,
   styles: [`
-    .admin-page { min-height:100vh; color:#17202a; padding-bottom:3rem; background:#f4f7f9; }
-    header { height:64px; display:flex; justify-content:space-between; align-items:center; padding:0 4%; border-bottom:1px solid #dfe5ea; background:#ffffff; }
-    header a { color:inherit; text-decoration:none; }
-    h1, .panel { width:min(92%, 1000px); margin-left:auto; margin-right:auto; }
-    h1 { margin-top:2rem; }
-    .panel { border:1px solid #dfe5ea; border-radius:12px; background:#ffffff; margin-top:1.5rem; overflow:hidden; box-shadow:0 8px 22px rgba(23,32,42,.05); }
-    h2 { font-size:1.1rem; padding:0 1rem; }
-    .user-row { display:grid; grid-template-columns:2fr 1.2fr 1fr 1fr; gap:1rem; padding:.8rem 1rem; border-top:1px solid #ddd; font-size:.82rem; }
-    .heading { font-weight:600; background:#eef3f7; }
-    small { font-size:.72rem; color:#555; }
-    .log-row { display:grid; grid-template-columns:145px 1.3fr 1fr 2fr; gap:1rem; padding:.75rem 1rem; border-top:1px solid #edf0f3; font-size:.78rem; }
-    label { display:block; padding:0 1rem .8rem; font-size:.8rem; }
-    .message { width:min(92%, 1000px); margin:1rem auto; }
-    h3, .blocked-email { margin-left:1rem; margin-right:1rem; }
-    .summary-grid { width:min(92%,1000px); margin:1.5rem auto 0; display:grid; grid-template-columns:repeat(4,1fr); gap:.8rem; }
-    .summary-grid article { display:flex; flex-direction:column; gap:.3rem; padding:1rem; border:1px solid #dfe5ea; border-radius:12px; background:#fff; box-shadow:0 8px 22px rgba(23,32,42,.05); }
-    .summary-grid strong { font-size:1.8rem; color:#2563eb; }
-    .summary-grid span { color:#66717d; font-size:.78rem; }
-    @media (max-width:700px) { .user-row, .log-row { grid-template-columns:1fr; gap:.25rem; } .summary-grid { grid-template-columns:repeat(2,1fr); } }
+    .admin-page {
+      min-height: 100vh;
+      background: var(--bg-light);
+      color: var(--dark);
+      padding-bottom: 40px;
+    }
+
+    header {
+      height: var(--header-height);
+      background: var(--bg-white);
+      border-bottom: 1px solid var(--grey-lighter);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 var(--content-padding);
+    }
+
+    header a {
+      color: var(--dark);
+      text-decoration: none;
+      font-weight: 500;
+      font-size: 14px;
+    }
+
+    header a:hover {
+      color: var(--primary-orange);
+    }
+
+    h1 {
+      max-width: var(--max-content-width);
+      margin: 32px auto 16px;
+      padding: 0 var(--content-padding);
+      font-size: 28px;
+      font-weight: 700;
+    }
+
+    .panel {
+      max-width: var(--max-content-width);
+      margin: 24px auto;
+      padding: 24px;
+      background: var(--bg-white);
+      border: 1px solid var(--grey-lighter);
+      border-radius: var(--radius-lg);
+    }
+
+    h2 {
+      font-size: 20px;
+      font-weight: 600;
+      margin: 0 0 16px 0;
+    }
+
+    h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 24px 0 12px 0;
+    }
+
+    .summary-grid {
+      max-width: var(--max-content-width);
+      margin: 0 auto;
+      padding: 0 var(--content-padding);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .summary-grid article {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 16px;
+      background: var(--bg-white);
+      border: 1px solid var(--grey-lighter);
+      border-radius: var(--radius-lg);
+    }
+
+    .summary-grid strong {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--primary-orange);
+    }
+
+    .summary-grid span {
+      font-size: 13px;
+      color: var(--grey);
+    }
+
+    .user-row,
+    .log-row {
+      display: grid;
+      gap: 12px;
+      padding: 12px;
+      border-top: 1px solid var(--grey-lighter);
+      font-size: 13px;
+    }
+
+    .user-row.heading,
+    .log-row.heading {
+      background: var(--bg-light);
+      border-top: none;
+      font-weight: 600;
+      padding: 8px 12px;
+      font-size: 12px;
+    }
+
+    .blocked-email {
+      font-size: 13px;
+      padding: 8px 0;
+      color: var(--grey);
+    }
+
+    label {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--dark);
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    select {
+      padding: 8px 12px;
+      border: 1px solid var(--grey-lighter);
+      border-radius: var(--radius-md);
+      font-size: 14px;
+      background: var(--bg-white);
+    }
+
+    .message {
+      max-width: var(--max-content-width);
+      margin: 0 auto;
+      padding: 0 var(--content-padding);
+      font-size: 14px;
+      color: #065F46;
+    }
+
+    button {
+      background: var(--primary-orange);
+      color: white;
+      border: none;
+      border-radius: var(--radius-md);
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 160ms;
+      margin-right: 8px;
+    }
+
+    button:hover {
+      background: #EA580C;
+    }
+
+    small {
+      font-size: 12px;
+      color: var(--grey);
+    }
+
+    @media (max-width: 768px) {
+      h1 {
+        font-size: 24px;
+      }
+
+      .panel {
+        margin: 16px;
+        padding: 16px;
+      }
+
+      .user-row,
+      .log-row {
+        grid-template-columns: 1fr;
+      }
+    }
   `],
 })
 export class SuperAdminPage {
-  users: (User & { groupIds: number[]; channelIds: number[] })[] = [];
+  users: (User & { groupIds: number[]; channelIds: number[]; groupBanned?: boolean })[] = [];
   bannedEmails: string[] = [];
   logs: AuditLog[] = [];
   deletionRequests: import('../../models/request').AppRequest[] = [];

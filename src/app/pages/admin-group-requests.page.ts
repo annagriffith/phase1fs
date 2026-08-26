@@ -23,7 +23,8 @@ import { ApiService } from '../services/api.service';
           <p>Description: {{ request.description }}</p>
           <p>Minimum Age: {{ request.minimumAge }}</p>
           <p>Theme: {{ request.themeColor }}</p>
-          <p>Requested By User ID: {{ request.requesterId }}</p>
+          <p>Requested By: {{ request.requesterName || ('User #' + request.requesterId) }} <span *ngIf="request.requesterEmail">({{ request.requesterEmail }})</span></p>
+          <p>Submitted: {{ request.createdAt | date:'medium' }}</p>
           <p *ngIf="request.message">Message: {{ request.message }}</p>
 
           <div class="actions">

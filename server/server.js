@@ -615,7 +615,10 @@ app.get('/api/admin/group-requests', (req, res) => {
     (item) => item.type === 'createGroup' && item.status === 'pending'
   );
 
-  return res.json(pendingRequests);
+  return res.json(pendingRequests.map((request) => {
+    const user = getUserById(users, request.requesterId);
+    return { ...request, requesterName: user ? `${user.firstName} ${user.lastName}` : 'Unknown user', requesterEmail: user?.email || '' };
+  }));
 });
 
 app.post('/api/admin/group-requests/:requestId/approve', (req, res) => {
@@ -777,33 +780,40 @@ app.put('/api/groups/:groupId', (req, res) => {
   }
 
   const previousMinimumAge = Number(group.minimumAge);
-  let removedMemberIds = [];
+  const removedMemberIds = updatedMinimumAge > previousMinimumAge
+    ? (group.memberIds || []).filter((memberId) => {
+        const member = getUserById(users, memberId);
+        return member && member.age < updatedMinimumAge;
+      })
+    : [];
+
+  const remainingAdminIds = (group.adminIds || []).filter((adminId) => !removedMemberIds.includes(adminId));
+  if (updatedMinimumAge > previousMinimumAge && remainingAdminIds.length === 0) {
+    return res.status(400).json({
+      message:
+        'This minimum age change would remove all group admins. Assign another eligible admin first.',
+    });
+  }
 
   group.name = updatedName;
   group.description = updatedDescription;
   group.themeColor = updatedThemeColor;
   group.minimumAge = updatedMinimumAge;
 
-  if (updatedMinimumAge > previousMinimumAge) {
-    removedMemberIds = (group.memberIds || []).filter((memberId) => {
-      const member = getUserById(users, memberId);
-      return member && member.age < updatedMinimumAge;
-    });
-
-    if (removedMemberIds.length > 0) {
-      group.memberIds = group.memberIds.filter((memberId) => !removedMemberIds.includes(memberId));
-      group.adminIds = (group.adminIds || []).filter((adminId) => !removedMemberIds.includes(adminId));
-    }
-
-    if (!group.adminIds || group.adminIds.length === 0) {
-      return res.status(400).json({
-        message:
-          'This minimum age change would remove all group admins. Assign another eligible admin first.',
-      });
-    }
+  if (removedMemberIds.length > 0) {
+    group.memberIds = group.memberIds.filter((memberId) => !removedMemberIds.includes(memberId));
+    group.adminIds = remainingAdminIds;
   }
 
+  const channels = loadChannels();
+  channels.forEach((channel) => {
+    if (channel.groupId === group.id && removedMemberIds.length > 0) {
+      channel.memberIds = (channel.memberIds || []).filter((memberId) => !removedMemberIds.includes(memberId));
+    }
+  });
+
   saveGroups(groups);
+  saveChannels(channels);
   addAuditLog('group_updated', requester.id, 'group', group.id, {
     previousMinimumAge,
     updatedMinimumAge,
@@ -930,7 +940,7 @@ app.get('/api/groups/:groupId/channels/:channelId', (req, res) => {
   if (!group || !channel) return res.status(404).json({ message: 'Channel not found.' });
   if (!(group.memberIds || []).includes(requester.id) || (group.bannedUserIds || []).includes(requester.id)) return res.status(403).json({ message: 'Group membership is required.' });
   const users = loadUsers().filter((user) => (channel.memberIds || []).includes(user.id)).map(({ password, ...user }) => ({ ...user, isGroupAdmin: (group.adminIds || []).includes(user.id) }));
-  return res.json({ ...channel, groupName: group.name, users });
+  return res.json({ ...channel, groupName: group.name, themeColor: group.themeColor, users });
 });
 
 app.post('/api/groups/:groupId/channels/direct', (req, res) => {
@@ -1374,8 +1384,10 @@ app.get('/api/admin/users', (req, res) => {
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
   const groups = loadGroups();
   const channels = loadChannels();
+  const groupBannedUserIds = new Set(groups.flatMap((group) => group.bannedUserIds || []));
   return res.json(loadUsers().map(({ password, ...user }) => ({
     ...user,
+    groupBanned: groupBannedUserIds.has(user.id),
     groupIds: groups.filter((group) => (group.memberIds || []).includes(user.id)).map((group) => group.id),
     channelIds: channels.filter((channel) => (channel.memberIds || []).includes(user.id)).map((channel) => channel.id),
   })));
