@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { Component, computed, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Group } from '../../models/group';
@@ -66,22 +66,22 @@ import { ApiService } from '../../services/api.service';
             </div>
 
             <div class="search-controls">
-              <input class="search-input" [(ngModel)]="searchTerm" placeholder="Search groups..." aria-label="Search groups" />
+              <input class="search-input" [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)" placeholder="Search groups..." aria-label="Search groups" />
               <button type="button" class="btn-primary" routerLink="/request-group">Request Group</button>
             </div>
 
-            <div *ngIf="message" class="alert alert-error">{{ message }}</div>
+            <div *ngIf="message()" class="alert alert-error">{{ message() }}</div>
 
             <div class="group-grid">
-              <article *ngFor="let group of filteredGroups" class="group-card card">
+              <article *ngFor="let group of filteredGroups()" class="group-card card">
                 <h3>{{ group.name }}</h3>
                 <p>{{ group.description }}</p>
                 <div class="group-footer">
                   <small>{{ group.memberIds.length }} members • Min. age {{ group.minimumAge }}</small>
                 </div>
                 <div *ngIf="isMember(group)" class="member-tools">
-                  <div class="channel-links" *ngIf="channelsByGroup[group.id]?.length; else noChannels">
-                    <a *ngFor="let channel of channelsByGroup[group.id]" [routerLink]="['/chat-room', group.id, channel.id]"># {{ channel.name }}</a>
+                  <div class="channel-links" *ngIf="channelsByGroup()[group.id]?.length; else noChannels">
+                    <a *ngFor="let channel of channelsByGroup()[group.id]" [routerLink]="['/chat-room', group.id, channel.id]"># {{ channel.name }}</a>
                   </div>
                   <ng-template #noChannels><small>No chat rooms yet.</small></ng-template>
                   <button type="button" class="btn-secondary" (click)="proposeChannel(group.id)">Propose Channel</button>
@@ -96,7 +96,7 @@ import { ApiService } from '../../services/api.service';
               </article>
             </div>
 
-            <div *ngIf="filteredGroups.length === 0" class="empty-state">
+            <div *ngIf="filteredGroups().length === 0" class="empty-state">
               <p>No groups found</p>
             </div>
           </div>
@@ -538,18 +538,17 @@ import { ApiService } from '../../services/api.service';
   ],
 })
 export class GroupsPage implements OnInit {
-  myGroups: Group[] = [];
-  availableGroups: Group[] = [];
-  message = '';
+  myGroups = signal<Group[]>([]);
+  availableGroups = signal<Group[]>([]);
+  message = signal('');
   currentUserId: number | null = null;
   currentUserAge: number | null = null;
-  channelsByGroup: Record<number, Channel[]> = {};
-  pendingGroupIds = new Set<number>();
-  searchTerm = '';
+  channelsByGroup = signal<Record<number, Channel[]>>({});
+  pendingGroupIds = signal(new Set<number>());
+  searchTerm = signal('');
 
   constructor(
-    private readonly api: ApiService,
-    private readonly changeDetector: ChangeDetectorRef
+    private readonly api: ApiService
   ) {}
 
   ngOnInit(): void {
@@ -559,47 +558,46 @@ export class GroupsPage implements OnInit {
     this.currentUserAge = currentUser?.age ?? null;
 
     if (!currentUser) {
-      this.message = 'Unable to identify the current user.';
+      this.message.set('Unable to identify the current user.');
       return;
     }
 
     this.api.getGroups().subscribe({
       next: (groups) => {
-        this.myGroups = groups.filter((group) => group.memberIds.includes(currentUser.id));
-        this.availableGroups = groups.filter((group) => !group.memberIds.includes(currentUser.id));
-        this.myGroups.forEach((group) => this.api.getChannels(group.id, currentUser.id).subscribe({ next: (channels) => { this.channelsByGroup[group.id] = channels; this.changeDetector.markForCheck(); } }));
-        this.api.getUserRequests(currentUser.id).subscribe({ next: (requests) => { this.pendingGroupIds = new Set(requests.filter((request) => request.type === 'joinGroup' && request.status === 'pending' && request.groupId).map((request) => request.groupId as number)); this.changeDetector.markForCheck(); } });
-        this.changeDetector.markForCheck();
+        this.myGroups.set(groups.filter((group) => group.memberIds.includes(currentUser.id)));
+        this.availableGroups.set(groups.filter((group) => !group.memberIds.includes(currentUser.id)));
+        this.myGroups().forEach((group) => this.api.getChannels(group.id, currentUser.id).subscribe({ next: (channels) => this.channelsByGroup.update((current) => ({ ...current, [group.id]: channels })) }));
+        this.api.getUserRequests(currentUser.id).subscribe({ next: (requests) => this.pendingGroupIds.set(new Set(requests.filter((request) => request.type === 'joinGroup' && request.status === 'pending' && request.groupId).map((request) => request.groupId as number))) });
       },
       error: () => {
-        this.message = 'Failed to load groups.';
+        this.message.set('Failed to load groups.');
       },
     });
   }
 
   isMember(group: Group): boolean { return this.currentUserId !== null && group.memberIds.includes(this.currentUserId); }
   isAdmin(group: Group): boolean { return this.currentUserId !== null && (group.adminIds || []).includes(this.currentUserId); }
-  isPending(group: Group): boolean { return this.pendingGroupIds.has(group.id); }
+  isPending(group: Group): boolean { return this.pendingGroupIds().has(group.id); }
   isEligible(group: Group): boolean { return this.currentUserAge === null || this.currentUserAge >= Number(group.minimumAge || 0); }
-  get filteredGroups(): Group[] {
-    const term = this.searchTerm.trim().toLowerCase();
-    const groups = this.myGroups.concat(this.availableGroups);
+  filteredGroups = computed(() => {
+    const term = this.searchTerm().trim().toLowerCase();
+    const groups = this.myGroups().concat(this.availableGroups());
     return term ? groups.filter((group) => `${group.name} ${group.description}`.toLowerCase().includes(term)) : groups;
-  }
+  });
 
   requestJoin(groupId: number): void {
     if (!this.currentUserId) return;
     this.api.createJoinRequest(groupId, this.currentUserId).subscribe({
-      next: () => { this.pendingGroupIds.add(groupId); this.message = 'Join request submitted. It is pending admin review.'; this.changeDetector.markForCheck(); },
-      error: (error) => { this.message = error?.error?.message || 'Join request failed.'; },
+      next: () => { this.pendingGroupIds.update((ids) => new Set(ids).add(groupId)); this.message.set('Join request submitted. It is pending admin review.'); },
+      error: (error) => { this.message.set(error?.error?.message || 'Join request failed.'); },
     });
   }
 
   joinChannel(groupId: number, channelId: number): void {
     if (!this.currentUserId) return;
     this.api.joinChannel(groupId, channelId, this.currentUserId).subscribe({
-      next: (channel) => { this.channelsByGroup[groupId] = (this.channelsByGroup[groupId] || []).map((item) => item.id === channel.id ? channel : item); this.message = 'Joined channel.'; this.changeDetector.markForCheck(); },
-      error: (error) => { this.message = error?.error?.message || 'Channel join failed.'; },
+      next: (channel) => { this.channelsByGroup.update((channels) => ({ ...channels, [groupId]: (channels[groupId] || []).map((item) => item.id === channel.id ? channel : item) })); this.message.set('Joined channel.'); },
+      error: (error) => { this.message.set(error?.error?.message || 'Channel join failed.'); },
     });
   }
 
@@ -611,15 +609,15 @@ export class GroupsPage implements OnInit {
     const description = window.prompt('Channel description') || '';
     if (!name || !description) return;
     this.api.requestChannel(groupId, user.id, { name, description }).subscribe({
-      next: () => { this.message = 'Channel request submitted.'; },
-      error: (error) => { this.message = error?.error?.message || 'Failed to submit channel request.'; },
+      next: () => { this.message.set('Channel request submitted.'); },
+      error: (error) => { this.message.set(error?.error?.message || 'Failed to submit channel request.'); },
     });
   }
 
   viewGroup(groupId: number): void {
-    const channel = (this.channelsByGroup[groupId] || [])[0];
+    const channel = (this.channelsByGroup()[groupId] || [])[0];
     if (!channel) {
-      this.message = 'This group has no chat rooms yet.';
+      this.message.set('This group has no chat rooms yet.');
       return;
     }
     window.location.href = `/chat-room/${groupId}/${channel.id}`;

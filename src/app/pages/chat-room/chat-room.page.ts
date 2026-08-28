@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
@@ -8,19 +8,19 @@ import { ApiService } from '../../services/api.service';
   selector: 'app-chat-room-page',
   standalone: true,
   template: `
-    <main class="chat-shell" [style.--theme-color]="themeColor">
+    <main class="chat-shell" [style.--theme-color]="themeColor()">
       <header class="topbar"><a class="wordmark" routerLink="/dashboard">Better Chat</a><span>User</span></header>
       <div class="chat-workspace">
         <nav class="sidebar"><a routerLink="/dashboard">Dashboard</a><a class="active" routerLink="/groups">Groups</a><a routerLink="/dashboard">Requests</a><a routerLink="/profile">Profile</a><a routerLink="/login">Logout</a></nav>
         <section class="room">
-          <header class="room-heading"><h1>{{ groupName }}</h1><p># {{ channelName }}</p></header>
+          <header class="room-heading"><h1>{{ groupName() }}</h1><p># {{ channelName() }}</p></header>
           <div class="messages">
             <p class="notification">You joined the room</p>
-            <p *ngFor="let message of messages"><b>{{ message.author }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span><br />{{ message.text }}</p>
+            <p *ngFor="let message of messages()"><b>{{ message.author }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span><br />{{ message.text }}</p>
           </div>
           <form class="composer" (ngSubmit)="sendMessage()"><input name="message" [(ngModel)]="draftMessage" placeholder="Type a message..." /><button type="submit">Send</button></form>
         </section>
-        <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users">◯ {{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users.length }} users online</small></aside>
+        <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users()">◯ {{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users().length }} users online</small></aside>
       </div>
     </main>
   `,
@@ -229,14 +229,14 @@ import { ApiService } from '../../services/api.service';
   `],
 })
 export class ChatRoomPage implements OnInit {
-  groupName = 'Loading group...';
-  channelName = 'Loading channel...';
-  themeColor = '#F97316';
-  users: { firstName: string; isGroupAdmin: boolean }[] = [];
-  messages: { author: string; text: string; isAdmin: boolean }[] = [];
+  groupName = signal('Loading group...');
+  channelName = signal('Loading channel...');
+  themeColor = signal('#F97316');
+  users = signal<{ firstName: string; isGroupAdmin: boolean }[]>([]);
+  messages = signal<{ author: string; text: string; isAdmin: boolean }[]>([]);
   draftMessage = '';
 
-  constructor(private readonly api: ApiService, private readonly route: ActivatedRoute, private readonly changeDetector: ChangeDetectorRef) {}
+  constructor(private readonly api: ApiService, private readonly route: ActivatedRoute) {}
 
   ngOnInit(): void {
     this.route.paramMap.subscribe((params) => {
@@ -248,14 +248,13 @@ export class ChatRoomPage implements OnInit {
       if (!groupId || !channelId || !requesterId) return;
       this.api.getChannelDetails(groupId, channelId, requesterId).subscribe({
         next: (channel) => {
-          this.groupName = channel.groupName;
-          this.channelName = channel.name;
-          this.themeColor = channel.themeColor || '#F97316';
-          this.users = channel.users;
-          this.messages = [{ author: 'System', text: `You joined ${channel.name}. ${channel.users.length} users are currently in this room.`, isAdmin: false }];
-          this.changeDetector.markForCheck();
+          this.groupName.set(channel.groupName);
+          this.channelName.set(channel.name);
+          this.themeColor.set(channel.themeColor || '#F97316');
+          this.users.set(channel.users);
+          this.messages.set([{ author: 'System', text: `You joined ${channel.name}. ${channel.users.length} users are currently in this room.`, isAdmin: false }]);
         },
-        error: () => { this.groupName = 'This group is unavailable'; this.channelName = 'Access denied'; this.users = []; this.changeDetector.markForCheck(); },
+        error: () => { this.groupName.set('This group is unavailable'); this.channelName.set('Access denied'); this.users.set([]); },
       });
     });
   }
@@ -265,7 +264,7 @@ export class ChatRoomPage implements OnInit {
     const storedUser = localStorage.getItem('currentUser');
     if (!text || !storedUser) return;
     const user = JSON.parse(storedUser) as { firstName: string; role?: string };
-    this.messages = [...this.messages, { author: user.firstName, text, isAdmin: user.role === 'groupAdmin' }];
+    this.messages.update((messages) => [...messages, { author: user.firstName, text, isAdmin: user.role === 'groupAdmin' }]);
     this.draftMessage = '';
   }
 }

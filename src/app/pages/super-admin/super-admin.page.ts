@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -14,28 +14,28 @@ import { User } from '../../models/user';
     <main class="admin-page">
       <header><a routerLink="/dashboard">Better Chat</a><span><a routerLink="/admin/group-requests">Group requests</a> <a routerLink="/dashboard">Back to dashboard</a></span></header>
       <h1>Super Admin</h1>
-      <p *ngIf="message" class="message">{{ message }}</p>
+      <p *ngIf="message()" class="message">{{ message() }}</p>
       <section class="summary-grid">
-        <article><strong>{{ groupDeletionRequests.length }}</strong><span>Group deletions</span></article>
-        <article><strong>{{ deletionRequests.length }}</strong><span>System requests</span></article>
-        <article><strong>{{ users.length }}</strong><span>Users</span></article>
-        <article><strong>{{ logs.length }}</strong><span>Audit events</span></article>
+        <article><strong>{{ groupDeletionRequests().length }}</strong><span>Group deletions</span></article>
+        <article><strong>{{ deletionRequests().length }}</strong><span>System requests</span></article>
+        <article><strong>{{ users().length }}</strong><span>Users</span></article>
+        <article><strong>{{ logs().length }}</strong><span>Audit events</span></article>
       </section>
       <section class="panel">
         <h2>User Administration</h2>
         <div class="user-row heading"><span>User</span><span>Role / status</span><span>Groups</span><span>Channels</span></div>
-        <div *ngFor="let user of users" class="user-row"><span>{{ user.firstName }} {{ user.lastName }}<br /><small>{{ user.email }}</small></span><span>{{ user.role }}<br /><small>{{ user.banned ? 'System banned' : (user.groupBanned ? 'Banned from a group' : 'Active') }}</small></span><span>{{ user.groupIds.join(', ') || 'None' }}</span><span>{{ user.channelIds.join(', ') || 'None' }}</span></div>
+        <div *ngFor="let user of users()" class="user-row"><span>{{ user.firstName }} {{ user.lastName }}<br /><small>{{ user.email }}</small></span><span>{{ user.role }}<br /><small>{{ user.banned ? 'System banned' : (user.groupBanned ? 'Banned from a group' : 'Active') }}</small></span><span>{{ user.groupIds.join(', ') || 'None' }}</span><span>{{ user.channelIds.join(', ') || 'None' }}</span></div>
         <h3>Permanently blocked emails</h3>
-        <p *ngIf="bannedEmails.length === 0" class="blocked-email">None</p>
-        <p *ngFor="let email of bannedEmails" class="blocked-email">{{ email }}</p>
+        <p *ngIf="bannedEmails().length === 0" class="blocked-email">None</p>
+        <p *ngFor="let email of bannedEmails()" class="blocked-email">{{ email }}</p>
       </section>
       <section class="panel">
         <h2>Audit Log</h2>
-        <label>Filter by type <select [(ngModel)]="auditFilter"><option value="all">All</option><option *ngFor="let type of auditTypes" [value]="type">{{ type }}</option></select></label>
+        <label>Filter by type <select [(ngModel)]="auditFilter"><option value="all">All</option><option *ngFor="let type of auditTypes()" [value]="type">{{ type }}</option></select></label>
         <div *ngFor="let log of filteredLogs" class="log-row"><time>{{ log.createdAt | date:'short' }}</time><strong>{{ log.action }}</strong><span>{{ log.targetType }} #{{ log.targetId }}</span><small>{{ log.details | json }}</small></div>
       </section>
-      <section class="panel"><h2>Pending System Deletion Requests</h2><p *ngIf="deletionRequests.length === 0">No pending deletion requests.</p><div *ngFor="let request of deletionRequests" class="log-row"><span>User #{{ request.targetUserId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveDeletion(request.id)">Approve permanent deletion</button></div></section>
-      <section class="panel"><h2>Pending Group Deletion Requests</h2><p *ngIf="groupDeletionRequests.length === 0">No pending group deletion requests.</p><div *ngFor="let request of groupDeletionRequests" class="log-row"><span>Group #{{ request.groupId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveGroupDeletion(request.id)">Approve group deletion</button><button type="button" (click)="rejectGroupDeletion(request.id)">Reject</button></div></section>
+      <section class="panel"><h2>Pending System Deletion Requests</h2><p *ngIf="deletionRequests().length === 0">No pending deletion requests.</p><div *ngFor="let request of deletionRequests()" class="log-row"><span>User #{{ request.targetUserId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveDeletion(request.id)">Approve permanent deletion</button></div></section>
+      <section class="panel"><h2>Pending Group Deletion Requests</h2><p *ngIf="groupDeletionRequests().length === 0">No pending group deletion requests.</p><div *ngFor="let request of groupDeletionRequests()" class="log-row"><span>Group #{{ request.groupId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveGroupDeletion(request.id)">Approve group deletion</button><button type="button" (click)="rejectGroupDeletion(request.id)">Reject</button></div></section>
     </main>
   `,
   styles: [`
@@ -215,42 +215,42 @@ import { User } from '../../models/user';
   `],
 })
 export class SuperAdminPage {
-  users: (User & { groupIds: number[]; channelIds: number[]; groupBanned?: boolean })[] = [];
-  bannedEmails: string[] = [];
-  logs: AuditLog[] = [];
-  deletionRequests: import('../../models/request').AppRequest[] = [];
-  groupDeletionRequests: import('../../models/request').AppRequest[] = [];
+  users = signal<(User & { groupIds: number[]; channelIds: number[]; groupBanned?: boolean })[]>([]);
+  bannedEmails = signal<string[]>([]);
+  logs = signal<AuditLog[]>([]);
+  deletionRequests = signal<import('../../models/request').AppRequest[]>([]);
+  groupDeletionRequests = signal<import('../../models/request').AppRequest[]>([]);
   auditFilter = 'all';
-  message = '';
+  message = signal('');
 
-  get auditTypes(): string[] { return [...new Set(this.logs.map((log) => log.action))]; }
-  get filteredLogs(): AuditLog[] { return this.auditFilter === 'all' ? this.logs : this.logs.filter((log) => log.action === this.auditFilter); }
+  auditTypes = computed(() => [...new Set(this.logs().map((log) => log.action))]);
+  get filteredLogs(): AuditLog[] { return this.auditFilter === 'all' ? this.logs() : this.logs().filter((log) => log.action === this.auditFilter); }
 
-  constructor(private readonly api: ApiService, private readonly changeDetector: ChangeDetectorRef) {}
+  constructor(private readonly api: ApiService) {}
 
   ngOnInit(): void {
     const storedUser = localStorage.getItem('currentUser');
     const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
     if (!userId) return;
-    this.api.getAdminUsers(userId).subscribe({ next: (users) => { this.users = users; this.changeDetector.markForCheck(); }, error: (error) => { this.message = error?.error?.message || 'Failed to load users.'; this.changeDetector.markForCheck(); } });
-    this.api.getBannedEmails(userId).subscribe({ next: (emails) => { this.bannedEmails = emails; this.changeDetector.markForCheck(); }, error: (error) => { this.message = error?.error?.message || 'Failed to load banned emails.'; this.changeDetector.markForCheck(); } });
-    this.api.getAuditLogs(userId).subscribe({ next: (logs) => { this.logs = logs; this.changeDetector.markForCheck(); }, error: (error) => { this.message = error?.error?.message || 'Failed to load audit logs.'; this.changeDetector.markForCheck(); } });
-    this.api.getUserDeletionRequests(userId).subscribe({ next: (requests) => { this.deletionRequests = requests; this.changeDetector.markForCheck(); }, error: (error) => { this.message = error?.error?.message || 'Failed to load deletion requests.'; this.changeDetector.markForCheck(); } });
-    this.api.getGroupDeletionRequests(userId).subscribe({ next: (requests) => { this.groupDeletionRequests = requests; this.changeDetector.markForCheck(); }, error: (error) => { this.message = error?.error?.message || 'Failed to load group deletion requests.'; this.changeDetector.markForCheck(); } });
+    this.api.getAdminUsers(userId).subscribe({ next: (users) => this.users.set(users), error: (error) => this.message.set(error?.error?.message || 'Failed to load users.') });
+    this.api.getBannedEmails(userId).subscribe({ next: (emails) => this.bannedEmails.set(emails), error: (error) => this.message.set(error?.error?.message || 'Failed to load banned emails.') });
+    this.api.getAuditLogs(userId).subscribe({ next: (logs) => this.logs.set(logs), error: (error) => this.message.set(error?.error?.message || 'Failed to load audit logs.') });
+    this.api.getUserDeletionRequests(userId).subscribe({ next: (requests) => this.deletionRequests.set(requests), error: (error) => this.message.set(error?.error?.message || 'Failed to load deletion requests.') });
+    this.api.getGroupDeletionRequests(userId).subscribe({ next: (requests) => this.groupDeletionRequests.set(requests), error: (error) => this.message.set(error?.error?.message || 'Failed to load group deletion requests.') });
   }
 
   approveDeletion(requestId: number): void {
     const storedUser = localStorage.getItem('currentUser');
     const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
     if (!userId) return;
-    this.api.approveUserDeletion(requestId, userId).subscribe({ next: (response) => { this.message = response.message; this.deletionRequests = this.deletionRequests.filter((request) => request.id !== requestId); }, error: (error) => { this.message = error?.error?.message || 'Failed to approve deletion.'; } });
+    this.api.approveUserDeletion(requestId, userId).subscribe({ next: (response) => { this.message.set(response.message); this.deletionRequests.update((requests) => requests.filter((request) => request.id !== requestId)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to approve deletion.'); } });
   }
 
   approveGroupDeletion(requestId: number): void {
     const storedUser = localStorage.getItem('currentUser');
     const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
     if (!userId) return;
-    this.api.approveGroupDeletion(requestId, userId).subscribe({ next: (response) => { this.message = response.message; this.groupDeletionRequests = this.groupDeletionRequests.filter((request) => request.id !== requestId); }, error: (error) => { this.message = error?.error?.message || 'Failed to approve group deletion.'; } });
+    this.api.approveGroupDeletion(requestId, userId).subscribe({ next: (response) => { this.message.set(response.message); this.groupDeletionRequests.update((requests) => requests.filter((request) => request.id !== requestId)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to approve group deletion.'); } });
   }
 
   rejectGroupDeletion(requestId: number): void {
@@ -258,6 +258,6 @@ export class SuperAdminPage {
     const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
     const reason = window.prompt('Reason for rejection') || '';
     if (!userId || !reason) return;
-    this.api.rejectGroupDeletion(requestId, userId, reason).subscribe({ next: (response) => { this.message = response.message; this.groupDeletionRequests = this.groupDeletionRequests.filter((request) => request.id !== requestId); }, error: (error) => { this.message = error?.error?.message || 'Failed to reject group deletion.'; } });
+    this.api.rejectGroupDeletion(requestId, userId, reason).subscribe({ next: (response) => { this.message.set(response.message); this.groupDeletionRequests.update((requests) => requests.filter((request) => request.id !== requestId)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to reject group deletion.'); } });
   }
 }

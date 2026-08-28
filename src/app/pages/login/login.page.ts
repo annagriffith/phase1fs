@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
@@ -44,7 +44,7 @@ import { ApiService } from '../../services/api.service';
 
             <button type="submit" class="btn-sign-in">Sign In</button>
 
-            <div *ngIf="errorMessage" class="alert alert-error">{{ errorMessage }}</div>
+            <div *ngIf="errorMessage()" class="alert alert-error">{{ errorMessage() }}</div>
           </form>
 
           <div class="divider"></div>
@@ -274,7 +274,7 @@ import { ApiService } from '../../services/api.service';
 export class LoginPage {
   email = '';
   password = '';
-  errorMessage = '';
+  errorMessage = signal('');
 
   constructor(
     private readonly api: ApiService,
@@ -282,7 +282,7 @@ export class LoginPage {
   ) {}
 
   login(): void {
-    this.errorMessage = '';
+    this.errorMessage.set('');
 
     this.api.login(this.email, this.password).subscribe({
       next: (user) => {
@@ -290,7 +290,7 @@ export class LoginPage {
         void this.router.navigate(['/dashboard']);
       },
       error: (error) => {
-        this.errorMessage = error?.error?.message || 'Login failed.';
+        this.errorMessage.set(error?.error?.message || 'Login failed.');
       },
     });
   }

@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { Component, computed, OnInit, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../services/api.service';
 import { Group } from '../models/group';
@@ -22,9 +22,9 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
 
         <div class="topbar-tools">
           <button class="icon-button" type="button" aria-label="Notifications">🔔</button>
-          <div class="user-avatar">{{ loggedInUser?.firstName?.charAt(0) || 'U' }}</div>
+          <div class="user-avatar">{{ loggedInUser()?.firstName?.charAt(0) || 'U' }}</div>
           <div class="user-info">
-            <span>{{ loggedInUser?.firstName || 'User' }}</span>
+            <span>{{ loggedInUser()?.firstName || 'User' }}</span>
             <span class="role-badge">{{ getUserRoleLabel() }}</span>
           </div>
         </div>
@@ -55,7 +55,7 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
               <span>Settings</span>
             </a>
 
-            <a *ngIf="loggedInUser?.role === 'superAdmin'" routerLink="/super-admin" class="nav-link">
+            <a *ngIf="loggedInUser()?.role === 'superAdmin'" routerLink="/super-admin" class="nav-link">
               <span class="nav-icon">👑</span>
               <span>Super Admin</span>
             </a>
@@ -70,21 +70,21 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
         <section class="content">
           <div class="main-content">
             <div class="page-header">
-              <h1>Welcome, {{ loggedInUser?.firstName || 'User' }}</h1>
+              <h1>Welcome, {{ loggedInUser()?.firstName || 'User' }}</h1>
               <p class="page-subtitle">Manage your groups, chats, and settings</p>
             </div>
 
             <div class="dashboard-grid">
               <div class="stat-card">
-                <div class="stat-number">{{ myGroups.length }}</div>
+                <div class="stat-number">{{ myGroups().length }}</div>
                 <div class="stat-label">My Groups</div>
               </div>
               <div class="stat-card">
-                <div class="stat-number">{{ myRequests.length }}</div>
+                <div class="stat-number">{{ myRequests().length }}</div>
                 <div class="stat-label">Pending Requests</div>
               </div>
               <div class="stat-card">
-                <div class="stat-number">{{ discoverGroups.length }}</div>
+                <div class="stat-number">{{ discoverGroups().length }}</div>
                 <div class="stat-label">Available Groups</div>
               </div>
             </div>
@@ -92,27 +92,27 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
             <div class="section">
               <h2>Your Groups</h2>
               <div class="group-list">
-                <div *ngIf="myGroups.length === 0" class="empty-state">
+                <div *ngIf="myGroups().length === 0" class="empty-state">
                   <p>No groups yet. <a routerLink="/groups">Join a group</a></p>
                 </div>
-                <div *ngFor="let group of myGroups.slice(0, 3)" class="group-item card">
+                <div *ngFor="let group of myGroups().slice(0, 3)" class="group-item card">
                   <h3>{{ group.name }}</h3>
                   <p>{{ group.description }}</p>
                   <small>{{ group.memberIds.length }} members</small>
                 </div>
               </div>
-              <div *ngIf="myGroups.length > 3" class="section-footer">
+              <div *ngIf="myGroups().length > 3" class="section-footer">
                 <a routerLink="/groups">View all groups →</a>
               </div>
             </div>
 
             <div class="section">
               <h2>Pending Requests</h2>
-              <div *ngIf="myRequests.length === 0" class="empty-state">
+              <div *ngIf="myRequests().length === 0" class="empty-state">
                 <p>No pending requests</p>
               </div>
-              <div *ngIf="myRequests.length > 0" class="request-list">
-                <div *ngFor="let request of myRequests" class="request-item card">
+              <div *ngIf="myRequests().length > 0" class="request-list">
+                <div *ngFor="let request of myRequests()" class="request-item card">
                   <div class="request-header">
                     <span class="request-title">{{ requestLabel(request) }}</span>
                     <span class="status-badge" [ngClass]="'status-' + request.status">{{ request.status | titlecase }}</span>
@@ -539,100 +539,95 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
   ],
 })
 export class DashboardPage implements OnInit {
-  groups: Group[] = [];
-  myGroups: Group[] = [];
-  myRequests: AppRequest[] = [];
-  loggedInUser: Omit<User, 'password'> | null = null;
+  groups = signal<Group[]>([]);
+  myGroups = signal<Group[]>([]);
+  myRequests = signal<AppRequest[]>([]);
+  loggedInUser = signal<Omit<User, 'password'> | null>(null);
   activeView: DashboardView = 'discover';
-  message = '';
+  message = signal('');
 
-  get discoverGroups(): Group[] {
-    const memberGroupIds = new Set(this.myGroups.map((group) => group.id));
-    return this.groups.filter((group) => !memberGroupIds.has(group.id));
-  }
+  discoverGroups = computed(() => {
+    const memberGroupIds = new Set(this.myGroups().map((group) => group.id));
+    return this.groups().filter((group) => !memberGroupIds.has(group.id));
+  });
 
   constructor(
     private readonly api: ApiService,
-    private readonly router: Router,
-    private readonly changeDetector: ChangeDetectorRef
+    private readonly router: Router
   ) {}
 
   ngOnInit(): void {
     const storedUser = localStorage.getItem('currentUser');
     if (storedUser) {
       try {
-        this.loggedInUser = JSON.parse(storedUser) as Omit<User, 'password'>;
+        this.loggedInUser.set(JSON.parse(storedUser) as Omit<User, 'password'>);
       } catch {
-        this.loggedInUser = null;
+        this.loggedInUser.set(null);
       }
     }
 
-    if (!this.loggedInUser?.id) {
-      this.message = 'Unable to identify the current user.';
+    if (!this.loggedInUser()?.id) {
+      this.message.set('Unable to identify the current user.');
       return;
     }
     this.loadDiscover();
     this.loadMyGroups();
     this.loadMyRequests();
-    this.changeDetector.markForCheck();
   }
 
   loadDiscover(): void {
     this.api.getGroups().subscribe({
       next: (groups) => {
-        this.groups = groups;
-        this.changeDetector.markForCheck();
+        this.groups.set(groups);
       },
       error: () => {
-        this.message = 'Failed to load groups.';
+        this.message.set('Failed to load groups.');
       },
     });
   }
 
   loadMyGroups(): void {
-    if (!this.loggedInUser?.id) {
+    if (!this.loggedInUser()?.id) {
       return;
     }
 
-    this.api.getMyGroups(this.loggedInUser.id).subscribe({
+    this.api.getMyGroups(this.loggedInUser()!.id).subscribe({
       next: (groups) => {
-        this.myGroups = groups;
-        this.changeDetector.markForCheck();
+        this.myGroups.set(groups);
       },
       error: () => {
-        this.message = 'Failed to load your groups.';
+        this.message.set('Failed to load your groups.');
       },
     });
   }
 
   loadMyRequests(): void {
-    if (!this.loggedInUser?.id) {
+    if (!this.loggedInUser()?.id) {
       return;
     }
 
-    this.api.getUserRequests(this.loggedInUser.id).subscribe({
+    this.api.getUserRequests(this.loggedInUser()!.id).subscribe({
       next: (requests) => {
-        this.myRequests = requests;
-        this.changeDetector.markForCheck();
+        this.myRequests.set(requests);
       },
       error: () => {
-        this.message = 'Failed to load your requests.';
+        this.message.set('Failed to load your requests.');
       },
     });
   }
 
   requestJoin(groupId: number): void {
-    if (!this.loggedInUser?.id) {
+    if (!this.loggedInUser()?.id) {
       return;
     }
 
-    this.api.createJoinRequest(groupId, this.loggedInUser.id).subscribe({
+    this.api.createJoinRequest(groupId, this.loggedInUser()!.id).subscribe({
       next: () => {
-        this.message = 'Join request submitted.';
+        this.message.set('Join request submitted.');
         this.loadMyRequests();
       },
       error: (error) => {
-        this.message = error?.error?.message || 'Join request failed.';
+        this.message.set(error?.error?.message || 'Join request failed.');
         this.loadMyRequests();
       },
     });
@@ -648,7 +643,7 @@ export class DashboardPage implements OnInit {
   }
 
   getUserRoleLabel(): string {
-    const role = this.loggedInUser?.role;
+    const role = this.loggedInUser()?.role;
     if (role === 'superAdmin') return 'Super Admin';
     if (role === 'groupAdmin') return 'Group Admin';
     return 'Member';

@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -20,14 +20,14 @@ import { ApiService } from '../../services/api.service';
         <section class="profile-container">
           <div class="profile-card card">
             <div class="profile-header">
-              <div class="profile-avatar">{{ email?.charAt(0).toUpperCase() || 'U' }}</div>
+                <div class="profile-avatar">{{ email()?.charAt(0).toUpperCase() || 'U' }}</div>
               <h2>{{ firstName }} {{ lastName }}</h2>
             </div>
 
             <form class="profile-form" (ngSubmit)="save()">
               <div class="form-group">
                 <label for="email">Email Address</label>
-                <input id="email" type="email" [value]="email" disabled />
+                <input id="email" type="email" [value]="email()" disabled />
                 <small>Your email address cannot be changed</small>
               </div>
 
@@ -52,8 +52,8 @@ import { ApiService } from '../../services/api.service';
                 <input id="password" type="password" [(ngModel)]="password" name="password" placeholder="Leave blank to keep current password" />
               </div>
 
-              <div *ngIf="message" [ngClass]="{'alert': true, 'alert-success': message.includes('updated'), 'alert-error': message.includes('failed')}">
-                {{ message }}
+              <div *ngIf="message()" [ngClass]="{'alert': true, 'alert-success': message().includes('updated'), 'alert-error': message().includes('failed')}">
+                {{ message() }}
               </div>
 
               <button type="submit" class="btn-primary">Save Changes</button>
@@ -237,21 +237,21 @@ import { ApiService } from '../../services/api.service';
     `],
 })
 export class ProfilePage implements OnInit {
-  userId = 0; email = ''; firstName = ''; lastName = ''; age = 0; password = ''; message = '';
-  loading = false;
-  constructor(private readonly api: ApiService, private readonly changeDetector: ChangeDetectorRef) {}
+  userId = 0; email = signal(''); firstName = ''; lastName = ''; age = 0; password = ''; message = signal('');
+  loading = signal(false);
+  constructor(private readonly api: ApiService) {}
   ngOnInit(): void {
     const stored = localStorage.getItem('currentUser');
     this.userId = stored ? Number((JSON.parse(stored) as { id: number }).id) : 0;
     if (!this.userId) return;
-    this.loading = true;
+    this.loading.set(true);
     this.api.getProfile(this.userId).subscribe({
-      next: (user) => { this.email = user.email; this.firstName = user.firstName; this.lastName = user.lastName; this.age = user.age; this.loading = false; this.changeDetector.markForCheck(); },
-      error: () => { this.message = 'Unable to load your private profile.'; this.loading = false; this.changeDetector.markForCheck(); },
+      next: (user) => { this.email.set(user.email); this.firstName = user.firstName; this.lastName = user.lastName; this.age = user.age; this.loading.set(false); },
+      error: () => { this.message.set('Unable to load your private profile.'); this.loading.set(false); },
     });
   }
   save(): void {
     const payload = { firstName: this.firstName, lastName: this.lastName, age: Number(this.age), ...(this.password ? { password: this.password } : {}) };
-    this.api.updateProfile(this.userId, payload).subscribe({ next: (user) => { this.email = user.email; this.password = ''; this.message = 'Profile updated.'; localStorage.setItem('currentUser', JSON.stringify(user)); this.changeDetector.markForCheck(); }, error: (error) => { this.message = error?.error?.message || 'Profile update failed.'; this.changeDetector.markForCheck(); } });
+    this.api.updateProfile(this.userId, payload).subscribe({ next: (user) => { this.email.set(user.email); this.password = ''; this.message.set('Profile updated.'); localStorage.setItem('currentUser', JSON.stringify(user)); }, error: (error) => { this.message.set(error?.error?.message || 'Profile update failed.'); } });
   }
 }
