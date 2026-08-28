@@ -27,10 +27,6 @@ export class ApiService {
     return this.http.post<Omit<User, 'password'>>(`${this.baseUrl}/register`, payload);
   }
 
-  getUsers(): Observable<User[]> {
-    return this.http.get<User[]>(`${this.baseUrl}/users`);
-  }
-
   getProfile(userId: number): Observable<Omit<User, 'password'>> {
     return this.http.get<Omit<User, 'password'>>(`${this.baseUrl}/users/${userId}/profile`, { headers: this.asRequesterHeader(userId) });
   }
@@ -41,10 +37,6 @@ export class ApiService {
 
   getGroups(): Observable<Group[]> {
     return this.http.get<Group[]>(`${this.baseUrl}/groups`);
-  }
-
-  createGroup(payload: { name: string; description: string; minimumAge: number; themeColor: string }, requesterId: number): Observable<Group> {
-    return this.http.post<Group>(`${this.baseUrl}/groups`, payload, { headers: this.asRequesterHeader(requesterId) });
   }
 
   deleteGroup(groupId: number, requesterId: number): Observable<{ message: string }> {
@@ -141,10 +133,6 @@ export class ApiService {
     });
   }
 
-  createChannel(groupId: number, requesterId: number, payload: { name: string; description: string }): Observable<Channel> {
-    return this.http.post<Channel>(`${this.baseUrl}/groups/${groupId}/channels/direct`, payload, { headers: this.asRequesterHeader(requesterId) });
-  }
-
   getChannelRequests(groupId: number, requesterId: number): Observable<AppRequest[]> {
     return this.http.get<AppRequest[]>(`${this.baseUrl}/groups/${groupId}/channel-requests`, { headers: this.asRequesterHeader(requesterId) });
   }
@@ -187,10 +175,6 @@ export class ApiService {
       `${this.baseUrl}/groups/${groupId}/channels/${channelId}/members/${userId}`,
       { headers: this.asRequesterHeader(requesterId) }
     );
-  }
-
-  addGroupMember(groupId: number, userId: number, requesterId: number): Observable<Group> {
-    return this.http.post<Group>(`${this.baseUrl}/groups/${groupId}/members/${userId}`, {}, { headers: this.asRequesterHeader(requesterId) });
   }
 
   removeGroupMember(groupId: number, userId: number, requesterId: number): Observable<Group> {

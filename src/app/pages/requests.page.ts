@@ -29,7 +29,7 @@ type RequestFilter = 'all' | RequestStatus;
       <section class="request-panel">
         <div class="request-toolbar">
           <div><h2>Request history</h2><p>Requests remain here after they are reviewed.</p></div>
-          <label>Show <select [(ngModel)]="filter"><option value="all">All</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></label>
+          <label>Show <select [ngModel]="filter()" (ngModelChange)="filter.set($event)"><option value="all">All</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></label>
         </div>
 
         <div *ngIf="filteredRequests().length === 0" class="empty-state">No requests match this filter.</div>
@@ -81,9 +81,9 @@ type RequestFilter = 'all' | RequestStatus;
 export class RequestsPage implements OnInit {
   requests = signal<AppRequest[]>([]);
   groups = signal<Group[]>([]);
-  filter: RequestFilter = 'all';
+  filter = signal<RequestFilter>('all');
 
-  filteredRequests = computed(() => this.filter === 'all' ? this.requests() : this.requests().filter((request) => request.status === this.filter));
+  filteredRequests = computed(() => this.filter() === 'all' ? this.requests() : this.requests().filter((request) => request.status === this.filter()));
 
   constructor(private readonly api: ApiService) {}
 

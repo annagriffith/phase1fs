@@ -62,14 +62,6 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
               <p>No groups found</p>
             </div>
 
-            <section class="request-banner">
-              <div class="banner-icon" aria-hidden="true">i</div>
-              <div>
-                <strong>Need a new community?</strong>
-                <p>If you cannot find the right group, request to create a new one.</p>
-              </div>
-              <button type="button" class="btn-secondary" routerLink="/request-group">Request New Group</button>
-            </section>
 
             <div *ngIf="proposalGroupId() !== null" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="proposal-title">
               <div class="proposal-dialog">
@@ -436,11 +428,6 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       .public-label { color: var(--grey); font-size: 12px; }
       .muted-line { padding: 4px 0; }
 
-      .request-banner { display: flex; align-items: center; gap: 14px; margin-top: 24px; padding: 18px; border: 1px solid #C7D8FF; border-radius: var(--radius-lg); background: #F5F8FF; color: #214D9B; }
-      .request-banner > div:nth-child(2) { flex: 1; }
-      .request-banner strong { display: block; margin-bottom: 3px; }
-      .request-banner p { margin: 0; color: #526B9E; font-size: 13px; }
-      .banner-icon { width: 32px; height: 32px; flex: 0 0 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #3B6DDB; color: #fff; font-weight: 700; }
 
       .member-tools {
         display: flex;
@@ -602,8 +589,6 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
           flex-direction: column;
         }
 
-        .request-banner { align-items: flex-start; flex-wrap: wrap; }
-        .request-banner button { width: 100%; }
 
         .btn-primary {
           width: 100%;

@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Channel } from '../models/channel';
@@ -38,7 +38,8 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
         </div>
       </div>
 
-      <section class="card" *ngIf="groupLoaded()">
+      <details class="card admin-section" *ngIf="groupLoaded()">
+        <summary>Group Settings</summary>
         <h2>{{ group!.name }}</h2>
 
         <div class="form-row">
@@ -63,17 +64,11 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
 
         <button (click)="saveGroup()">Save Group Details</button>
         <button class="danger-button" type="button" (click)="requestGroupDeletion()">Request Group Deletion</button>
-      </section>
+      </details>
 
-      <section class="card" *ngIf="groupLoaded()">
-        <h2>Members</h2>
-        <div class="member-add">
-          <select [(ngModel)]="selectedMemberId">
-            <option [ngValue]="null">Add a user...</option>
-            <option *ngFor="let user of availableUsers()" [ngValue]="user.id">{{ user.firstName }} {{ user.lastName }}</option>
-          </select>
-          <button type="button" (click)="addMember()">Add Member</button>
-        </div>
+      <details class="card admin-section" *ngIf="groupLoaded()" open>
+        <summary>Members</summary>
+        <p class="section-note">Users join this group through a join request and admin review.</p>
         <div *ngFor="let member of members()" class="member-row">
           <span>
             {{ member.firstName }} {{ member.lastName }} (ID: {{ member.id }})
@@ -98,34 +93,29 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
             <button *ngIf="!member.isGroupAdmin" (click)="removeMember(member.id)">Remove</button>
           </div>
         </div>
-      </section>
+      </details>
 
-      <section class="card" *ngIf="groupLoaded()">
-        <h2>Pending Join Requests</h2>
+      <details class="card admin-section" *ngIf="groupLoaded()">
+        <summary>Join Requests</summary>
         <p *ngIf="joinRequests().length === 0">No pending join requests.</p>
         <div *ngFor="let request of joinRequests()" class="request-row">
           <span>User {{ request.requesterId }} requested to join.</span>
           <button type="button" (click)="approveJoin(request.id)">Approve</button>
           <button type="button" (click)="rejectJoin(request.id)">Reject</button>
         </div>
-      </section>
+      </details>
 
-      <section class="card" *ngIf="groupLoaded()">
-        <h2>Banned Users</h2>
+      <details class="card admin-section" *ngIf="groupLoaded()">
+        <summary>Bans</summary>
         <p *ngIf="bannedUsers().length === 0">No users are banned from this group.</p>
         <div *ngFor="let user of bannedUsers()" class="member-row">
           <span>{{ user.firstName }} {{ user.lastName }}</span>
           <span>Permanent group ban</span>
         </div>
-      </section>
+      </details>
 
-      <section class="card" *ngIf="group">
-        <h2>Channels</h2>
-        <div class="channel-form">
-          <input [(ngModel)]="newChannelName" placeholder="Channel name" />
-          <input [(ngModel)]="newChannelDescription" placeholder="Description" />
-          <button type="button" (click)="createChannelDirectly()">Create Channel</button>
-        </div>
+      <details class="card admin-section" *ngIf="groupLoaded()">
+        <summary>Channels &amp; Proposals</summary>
         <p *ngIf="channels().length === 0">No channels created yet.</p>
         <article *ngFor="let channel of channels()" class="channel-row">
           <div class="channel-fields">
@@ -163,7 +153,7 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
           <button type="button" (click)="approveBan(request.id)">Approve permanent ban</button>
           <button type="button" (click)="rejectBan(request.id)">Reject</button>
         </div>
-      </section>
+      </details>
     </main>
     </app-authenticated-shell>
   `,
@@ -172,6 +162,10 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
       .page { min-height:100vh; max-width:1080px; margin:0 auto; padding:2.5rem 4%; color:#17202a; background:#f4f7f9; }
       h1 { margin:0 0 .35rem; font-size:2rem; }
       .page > a { display:inline-block; margin-bottom:1.25rem; color:#2563eb; font-size:.85rem; }
+      .admin-section { overflow:hidden; }
+      .admin-section summary { cursor:pointer; padding-bottom:1rem; color:#17202a; font-size:1.1rem; font-weight:700; }
+      .admin-section summary::marker { color:#2563eb; }
+      .admin-section[open] summary { margin-bottom:1rem; border-bottom:1px solid #ececec; }
       .card {
         border: 1px solid #dfe5ea;
         border-radius: 12px;
@@ -248,7 +242,6 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
   ],
 })
 export class GroupAdminPage implements OnInit {
-  allUsers = signal<User[]>([]);
   requesterId: number | null = null;
   groupId: number = 0;
   group: Group | null = null;
@@ -259,9 +252,6 @@ export class GroupAdminPage implements OnInit {
   channels = signal<Channel[]>([]);
   channelRequests = signal<import('../models/request').AppRequest[]>([]);
   banRequests = signal<import('../models/request').AppRequest[]>([]);
-  selectedMemberId: number | null = null;
-  newChannelName = '';
-  newChannelDescription = '';
   feedback = signal('');
   reasonDialog = signal<{ title: string; action: (reason: string) => void } | null>(null);
   reasonValue = '';
@@ -278,27 +268,12 @@ export class GroupAdminPage implements OnInit {
 
     const storedUser = localStorage.getItem('currentUser');
     this.requesterId = storedUser ? Number((JSON.parse(storedUser) as { id: number }).id) : null;
-    this.api.getUsers().subscribe({ next: (users) => { this.allUsers.set(users); this.loadGroup(); }, error: () => { this.feedback.set('Failed to load users.'); } });
-  }
-
-  availableUsers = computed((): User[] => {
-    const memberIds = new Set(this.members().map((member) => member.id));
-    return this.allUsers().filter((user) => !memberIds.has(user.id));
-  });
-
-  addMember(): void {
-    if (!this.requesterId || !this.group || !this.selectedMemberId) return;
-    this.api.addGroupMember(this.group.id, this.selectedMemberId, this.requesterId).subscribe({ next: () => { this.selectedMemberId = null; this.loadGroup(); }, error: (error) => { this.feedback.set(error?.error?.message || 'Failed to add member.'); } });
+    this.loadGroup();
   }
 
   removeMember(userId: number): void {
     if (!this.requesterId || !this.group) return;
     this.api.removeGroupMember(this.group.id, userId, this.requesterId).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to remove member.'); } });
-  }
-
-  createChannelDirectly(): void {
-    if (!this.requesterId || !this.group) return;
-    this.api.createChannel(this.group.id, this.requesterId, { name: this.newChannelName, description: this.newChannelDescription }).subscribe({ next: (channel) => { this.channels.update((channels) => [...channels, channel]); this.newChannelName = ''; this.newChannelDescription = ''; this.feedback.set('Channel created.'); }, error: (error) => { this.feedback.set(error?.error?.message || 'Failed to create channel.'); } });
   }
 
   loadGroup(): void {

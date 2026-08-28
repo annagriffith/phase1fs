@@ -34,20 +34,20 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
         <article><div class="summary-icon green">♟</div><div><strong>{{ users().length }}</strong><b>Users</b><span>Registered in system</span></div></article>
         <article><div class="summary-icon blue">♢</div><div><strong>{{ logs().length }}</strong><b>Audit events</b><span>Recent system activities</span></div></article>
       </section>
-      <section class="panel">
-        <div class="panel-heading"><div><h2>User Administration</h2><p>View and manage all system users.</p></div></div>
+      <details class="panel admin-panel">
+        <summary class="panel-heading"><div><h2>Users</h2><p>View and manage all system users.</p></div></summary>
         <div class="user-row heading"><span>User</span><span>Role / status</span><span>Groups</span><span>Channels</span></div>
         <div *ngFor="let user of users()" class="user-row"><span class="user-cell"><i>{{ user.firstName.charAt(0).toUpperCase() }}</i><span><b>{{ user.firstName }} {{ user.lastName }}</b><small>{{ user.email }}</small></span></span><span><em [class]="'role-' + user.role">{{ user.role }}</em><small>{{ user.banned ? 'System banned' : (user.groupBanned ? 'Banned from a group' : 'Active') }}</small></span><span>{{ user.groupIds.join(', ') || 'None' }}</span><span>{{ user.channelIds.join(', ') || 'None' }}</span></div>
         <h3>Permanently blocked emails</h3>
         <p *ngIf="bannedEmails().length === 0" class="blocked-email">None</p>
         <p *ngFor="let email of bannedEmails()" class="blocked-email">{{ email }}</p>
-      </section>
-      <section class="panel">
-        <div class="panel-heading"><div><h2>Audit Log</h2><p>Review important system activity and changes.</p></div></div>
-        <div class="audit-toolbar"><label>Filter by type <select [(ngModel)]="auditFilter"><option value="all">All Events</option><option *ngFor="let type of auditTypes()" [value]="type">{{ type }}</option></select></label><input [(ngModel)]="auditSearch" placeholder="Search by user, event or details..." aria-label="Search audit log" /><button type="button" (click)="exportAuditLogs()">⇩ Export</button></div>
+      </details>
+      <details class="panel admin-panel" open>
+        <summary class="panel-heading"><div><h2>Audit Log</h2><p>Review important system activity and changes.</p></div></summary>
+        <div class="audit-toolbar"><label>Filter by type <select [(ngModel)]="auditFilter"><option value="all">All Events</option><option *ngFor="let type of auditTypes()" [value]="type">{{ type }}</option></select></label><input [(ngModel)]="auditSearch" placeholder="Search by user, event or details..." aria-label="Search audit log" /></div>
         <div class="audit-table-head"><span>Date & Time</span><span>Event</span><span>Actor</span><span>Target / Details</span></div>
         <div *ngFor="let log of filteredLogs" class="log-row"><time>{{ log.createdAt | date:'mediumDate' }}<small>{{ log.createdAt | date:'shortTime' }}</small></time><span class="event-cell"><i>●</i><span><strong>{{ log.action }}</strong><small>System activity recorded.</small></span></span><span>user #{{ log.actorUserId }}<small>System user</small></span><span>{{ log.targetType }} #{{ log.targetId }}<small>{{ log.details | json }}</small></span></div>
-      </section>
+      </details>
       <div class="deletion-grid">
         <section class="panel deletion-panel"><h2>Pending System Deletion Requests</h2><p class="panel-subtitle">Review and take action on user removal requests.</p><p *ngIf="deletionRequests().length === 0" class="empty-request">✓<strong>No pending system deletion requests</strong><span>All clear! There are no user removal requests awaiting review.</span></p><div *ngFor="let request of deletionRequests()" class="log-row"><span>User #{{ request.targetUserId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveDeletion(request.id)">Approve permanent deletion</button></div></section>
         <section class="panel deletion-panel"><h2>Pending Group Deletion Requests</h2><p class="panel-subtitle">Review and take action on group deletion requests.</p><p *ngIf="groupDeletionRequests().length === 0" class="empty-request">✓<strong>No pending group deletion requests</strong><span>All clear! There are no group deletion requests awaiting review.</span></p><div *ngFor="let request of groupDeletionRequests()" class="log-row"><span>Group #{{ request.groupId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveGroupDeletion(request.id)">Approve group deletion</button><button type="button" (click)="rejectGroupDeletion(request.id)">Reject</button></div></section>
@@ -109,6 +109,10 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       border: 1px solid var(--grey-lighter);
       border-radius: var(--radius-lg);
     }
+
+    .admin-panel { overflow:hidden; }
+    .admin-panel > .panel-heading { cursor:pointer; }
+    .admin-panel > .panel-heading::before { content:'▾'; margin-right:8px; color:var(--primary-orange); }
 
     h2 {
       font-size: 20px;
@@ -369,13 +373,4 @@ export class SuperAdminPage {
     this.api.rejectGroupDeletion(requestId, userId, reason).subscribe({ next: (response) => { this.message.set(response.message); this.groupDeletionRequests.update((requests) => requests.filter((request) => request.id !== requestId)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to reject group deletion.'); } });
   }
 
-  exportAuditLogs(): void {
-    const rows = [['Date', 'Event', 'Actor', 'Target', 'Details'], ...this.filteredLogs.map((log) => [log.createdAt, log.action, `User #${log.actorUserId}`, `${log.targetType} #${log.targetId}`, JSON.stringify(log.details)])];
-    const csv = rows.map((row) => row.map((value) => `"${value.replace(/"/g, '""')}"`).join(',')).join('\n');
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    link.download = 'better-chat-audit-log.csv';
-    link.click();
-    URL.revokeObjectURL(link.href);
-  }
 }
