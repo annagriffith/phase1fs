@@ -1,17 +1,17 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
 
 @Component({
   selector: 'app-chat-room-page',
   standalone: true,
   template: `
+    <app-authenticated-shell>
     <main class="chat-shell" [style.--theme-color]="themeColor()">
-      <header class="topbar"><a class="wordmark" routerLink="/dashboard">Better Chat</a><span>User</span></header>
       <div class="chat-workspace">
-        <nav class="sidebar"><a routerLink="/dashboard">Dashboard</a><a class="active" routerLink="/groups">Groups</a><a routerLink="/dashboard">Requests</a><a routerLink="/profile">Profile</a><a routerLink="/login">Logout</a></nav>
         <section class="room">
           <header class="room-heading"><h1>{{ groupName() }}</h1><p># {{ channelName() }}</p></header>
           <div class="messages">
@@ -23,8 +23,9 @@ import { ApiService } from '../../services/api.service';
         <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users()">◯ {{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users().length }} users online</small></aside>
       </div>
     </main>
+    </app-authenticated-shell>
   `,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, AuthenticatedShellComponent],
   styles: [`
     .chat-shell {
       display: flex;
@@ -53,7 +54,7 @@ import { ApiService } from '../../services/api.service';
 
     .chat-workspace {
       display: grid;
-      grid-template-columns: 220px 1fr 260px;
+      grid-template-columns: minmax(0, 1fr) 260px;
       flex: 1;
       gap: 1px;
       background: var(--grey-lighter);
@@ -207,7 +208,7 @@ import { ApiService } from '../../services/api.service';
 
     @media (max-width: 1024px) {
       .chat-workspace {
-        grid-template-columns: 200px 1fr 220px;
+        grid-template-columns: minmax(0, 1fr) 220px;
       }
     }
 

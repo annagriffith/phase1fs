@@ -4,12 +4,14 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AppRequest } from '../models/request';
 import { ApiService } from '../services/api.service';
+import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 
 @Component({
   selector: 'app-admin-group-requests-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, AuthenticatedShellComponent],
   template: `
+    <app-authenticated-shell>
     <main class="page">
       <h1>Super Admin - Group Requests</h1>
       <a routerLink="/dashboard">Back to Dashboard</a>
@@ -38,6 +40,7 @@ import { ApiService } from '../services/api.service';
         </div>
       </section>
     </main>
+    </app-authenticated-shell>
   `,
   styles: [
     `

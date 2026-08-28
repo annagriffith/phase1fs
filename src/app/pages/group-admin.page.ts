@@ -6,6 +6,7 @@ import { Channel } from '../models/channel';
 import { Group } from '../models/group';
 import { User } from '../models/user';
 import { ApiService } from '../services/api.service';
+import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 
 interface GroupMember extends User {
   isGroupAdmin: boolean;
@@ -16,13 +17,26 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
 @Component({
   selector: 'app-group-admin-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, AuthenticatedShellComponent],
   template: `
+    <app-authenticated-shell>
     <main class="page">
       <h1>Group Administration</h1>
       <a routerLink="/dashboard">Back to Dashboard</a>
 
       <p *ngIf="feedback()" class="feedback">{{ feedback() }}</p>
+
+      <div *ngIf="reasonDialog()" class="reason-modal" role="dialog" aria-modal="true" aria-labelledby="reason-title">
+        <div class="reason-dialog">
+          <h2 id="reason-title">{{ reasonDialog()!.title }}</h2>
+          <textarea [(ngModel)]="reasonValue" placeholder="Enter a reason"></textarea>
+          <p *ngIf="reasonError" class="feedback">{{ reasonError }}</p>
+          <div class="member-actions">
+            <button type="button" (click)="closeReasonDialog()">Cancel</button>
+            <button type="button" (click)="submitReason()">Submit</button>
+          </div>
+        </div>
+      </div>
 
       <section class="card" *ngIf="groupLoaded()">
         <h2>{{ group!.name }}</h2>
@@ -151,6 +165,7 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
         </div>
       </section>
     </main>
+    </app-authenticated-shell>
   `,
   styles: [
     `
@@ -218,6 +233,10 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
       .channel-fields small { grid-column: 1 / -1; }
       .assigned-member { font-size: 0.8rem; }
       .assigned-member button { padding: 0.1rem 0.3rem; }
+      .reason-modal { position:fixed; inset:0; z-index:300; display:flex; align-items:center; justify-content:center; padding:1rem; background:rgba(23,32,42,.35); }
+      .reason-dialog { width:min(100%, 440px); display:flex; flex-direction:column; gap:.75rem; padding:1.25rem; background:#fff; border-radius:8px; box-shadow:0 16px 40px rgba(23,32,42,.2); }
+      .reason-dialog h2 { margin:0; font-size:1.2rem; }
+      .reason-dialog textarea { min-height:110px; resize:vertical; padding:.65rem; border:1px solid #d4dce4; border-radius:8px; font:inherit; }
       .request-row { border-top: 1px solid #ececec; padding-top: 0.7rem; flex-wrap: wrap; }
       .danger-button { background:#fff0ee; color:#a4261c; border:1px solid #f1c5c0; }
       .danger-button:hover { background:#ffe4e1; }
@@ -244,6 +263,9 @@ export class GroupAdminPage implements OnInit {
   newChannelName = '';
   newChannelDescription = '';
   feedback = signal('');
+  reasonDialog = signal<{ title: string; action: (reason: string) => void } | null>(null);
+  reasonValue = '';
+  reasonError = '';
 
   constructor(
     private readonly api: ApiService,
@@ -374,12 +396,10 @@ export class GroupAdminPage implements OnInit {
 
   reportMember(userId: number): void {
     if (!this.requesterId || !this.group) return;
-    const message = window.prompt('Describe the report') || '';
-    if (!message) return;
-    this.api.reportGroupMember(this.group.id, userId, this.requesterId, message).subscribe({
+    this.openReasonDialog('Describe the report', (message) => this.api.reportGroupMember(this.group!.id, userId, this.requesterId!, message).subscribe({
       next: () => { this.feedback.set('Report submitted for review.'); },
       error: (error) => { this.feedback.set(error?.error?.message || 'Failed to submit report.'); },
-    });
+    }));
   }
 
   approveJoin(requestId: number): void {
@@ -389,29 +409,23 @@ export class GroupAdminPage implements OnInit {
 
   rejectJoin(requestId: number): void {
     if (!this.requesterId || !this.group) return;
-    const reason = window.prompt('Reason for rejection') || '';
-    if (!reason) return;
-    this.api.rejectJoinRequest(this.group.id, requestId, this.requesterId, reason).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to reject join request.'); } });
+    this.openReasonDialog('Reason for rejection', (reason) => this.api.rejectJoinRequest(this.group!.id, requestId, this.requesterId!, reason).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to reject join request.'); } }));
   }
 
   requestDeletion(userId: number): void {
     if (!this.requesterId || !this.group) return;
-    const message = window.prompt('Reason for requesting system removal') || '';
-    if (!message) return;
-    this.api.requestUserDeletion(this.group.id, userId, this.requesterId, message).subscribe({
+    this.openReasonDialog('Reason for requesting system removal', (message) => this.api.requestUserDeletion(this.group!.id, userId, this.requesterId!, message).subscribe({
       next: () => { this.feedback.set('System removal request sent to the Super Admin.'); },
       error: (error) => { this.feedback.set(error?.error?.message || 'Failed to request system removal.'); },
-    });
+    }));
   }
 
   requestGroupDeletion(): void {
     if (!this.requesterId || !this.group) return;
-    const message = window.prompt('Reason for requesting group deletion') || '';
-    if (!message) return;
-    this.api.requestGroupDeletion(this.group.id, this.requesterId, message).subscribe({
+    this.openReasonDialog('Reason for requesting group deletion', (message) => this.api.requestGroupDeletion(this.group!.id, this.requesterId!, message).subscribe({
       next: () => { this.feedback.set('Group deletion request sent to the Super Admin.'); },
       error: (error) => { this.feedback.set(error?.error?.message || 'Failed to request group deletion.'); },
-    });
+    }));
   }
 
 
@@ -428,9 +442,7 @@ export class GroupAdminPage implements OnInit {
 
   rejectChannel(requestId: number): void {
     if (!this.requesterId || !this.group) return;
-    const reason = window.prompt('Reason for rejection') || '';
-    if (!reason) return;
-    this.api.rejectChannelRequest(this.group.id, requestId, this.requesterId, reason).subscribe({ next: () => this.loadModerationRequests(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to reject channel.'); } });
+    this.openReasonDialog('Reason for rejection', (reason) => this.api.rejectChannelRequest(this.group!.id, requestId, this.requesterId!, reason).subscribe({ next: () => this.loadModerationRequests(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to reject channel.'); } }));
   }
 
   approveBan(requestId: number): void {
@@ -440,9 +452,7 @@ export class GroupAdminPage implements OnInit {
 
   rejectBan(requestId: number): void {
     if (!this.requesterId || !this.group) return;
-    const reason = window.prompt('Reason for rejection') || '';
-    if (!reason) return;
-    this.api.rejectBanRequest(this.group.id, requestId, this.requesterId, reason).subscribe({ next: () => this.loadModerationRequests(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to reject ban.'); } });
+    this.openReasonDialog('Reason for rejection', (reason) => this.api.rejectBanRequest(this.group!.id, requestId, this.requesterId!, reason).subscribe({ next: () => this.loadModerationRequests(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to reject ban.'); } }));
   }
 
   saveChannel(channel: Channel): void {
@@ -484,5 +494,26 @@ export class GroupAdminPage implements OnInit {
   memberName(userId: number): string {
     const member = this.members().find((item) => item.id === userId);
     return member ? `${member.firstName} ${member.lastName}` : `User ${userId}`;
+  }
+
+  openReasonDialog(title: string, action: (reason: string) => void): void {
+    this.reasonValue = '';
+    this.reasonError = '';
+    this.reasonDialog.set({ title, action });
+  }
+
+  closeReasonDialog(): void {
+    this.reasonDialog.set(null);
+  }
+
+  submitReason(): void {
+    const reason = this.reasonValue.trim();
+    if (!reason) {
+      this.reasonError = 'A reason is required.';
+      return;
+    }
+    const action = this.reasonDialog()?.action;
+    this.closeReasonDialog();
+    action?.(reason);
   }
 }

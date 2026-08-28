@@ -5,38 +5,55 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { AuditLog } from '../../models/audit-log';
 import { User } from '../../models/user';
+import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
 
 @Component({
   selector: 'app-super-admin-page',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule],
+  imports: [CommonModule, RouterLink, FormsModule, AuthenticatedShellComponent],
   template: `
+    <app-authenticated-shell>
     <main class="admin-page">
-      <header><a routerLink="/dashboard">Better Chat</a><span><a routerLink="/admin/group-requests">Group requests</a> <a routerLink="/dashboard">Back to dashboard</a></span></header>
-      <h1>Super Admin</h1>
+      <div class="admin-breadcrumb"><span>Better Chat</span><span>/</span><span>Super Admin</span><div class="admin-actions"><a routerLink="/admin/group-requests">👥 Group requests</a><a routerLink="/dashboard">← Back to dashboard</a></div></div>
+      <div class="admin-heading"><h1>Super Admin</h1><p>Monitor system activity and manage users, groups, and requests.</p></div>
       <p *ngIf="message()" class="message">{{ message() }}</p>
+      <div *ngIf="reasonDialog()" class="reason-modal" role="dialog" aria-modal="true" aria-labelledby="reason-title">
+        <div class="reason-dialog">
+          <h2 id="reason-title">Reason for rejection</h2>
+          <textarea [(ngModel)]="reasonValue" placeholder="Enter a reason"></textarea>
+          <p *ngIf="reasonError" class="message">{{ reasonError }}</p>
+          <div class="reason-actions">
+            <button type="button" (click)="reasonDialog.set(null)">Cancel</button>
+            <button type="button" (click)="submitReason()">Submit</button>
+          </div>
+        </div>
+      </div>
       <section class="summary-grid">
-        <article><strong>{{ groupDeletionRequests().length }}</strong><span>Group deletions</span></article>
-        <article><strong>{{ deletionRequests().length }}</strong><span>System requests</span></article>
-        <article><strong>{{ users().length }}</strong><span>Users</span></article>
-        <article><strong>{{ logs().length }}</strong><span>Audit events</span></article>
+        <article><div class="summary-icon orange">▣</div><div><strong>{{ groupDeletionRequests().length }}</strong><b>Group deletions</b><span>Pending deletion requests</span></div></article>
+        <article><div class="summary-icon purple">▤</div><div><strong>{{ deletionRequests().length }}</strong><b>System requests</b><span>User removal requests</span></div></article>
+        <article><div class="summary-icon green">♟</div><div><strong>{{ users().length }}</strong><b>Users</b><span>Registered in system</span></div></article>
+        <article><div class="summary-icon blue">♢</div><div><strong>{{ logs().length }}</strong><b>Audit events</b><span>Recent system activities</span></div></article>
       </section>
       <section class="panel">
-        <h2>User Administration</h2>
+        <div class="panel-heading"><div><h2>User Administration</h2><p>View and manage all system users.</p></div></div>
         <div class="user-row heading"><span>User</span><span>Role / status</span><span>Groups</span><span>Channels</span></div>
-        <div *ngFor="let user of users()" class="user-row"><span>{{ user.firstName }} {{ user.lastName }}<br /><small>{{ user.email }}</small></span><span>{{ user.role }}<br /><small>{{ user.banned ? 'System banned' : (user.groupBanned ? 'Banned from a group' : 'Active') }}</small></span><span>{{ user.groupIds.join(', ') || 'None' }}</span><span>{{ user.channelIds.join(', ') || 'None' }}</span></div>
+        <div *ngFor="let user of users()" class="user-row"><span class="user-cell"><i>{{ user.firstName.charAt(0).toUpperCase() }}</i><span><b>{{ user.firstName }} {{ user.lastName }}</b><small>{{ user.email }}</small></span></span><span><em [class]="'role-' + user.role">{{ user.role }}</em><small>{{ user.banned ? 'System banned' : (user.groupBanned ? 'Banned from a group' : 'Active') }}</small></span><span>{{ user.groupIds.join(', ') || 'None' }}</span><span>{{ user.channelIds.join(', ') || 'None' }}</span></div>
         <h3>Permanently blocked emails</h3>
         <p *ngIf="bannedEmails().length === 0" class="blocked-email">None</p>
         <p *ngFor="let email of bannedEmails()" class="blocked-email">{{ email }}</p>
       </section>
       <section class="panel">
-        <h2>Audit Log</h2>
-        <label>Filter by type <select [(ngModel)]="auditFilter"><option value="all">All</option><option *ngFor="let type of auditTypes()" [value]="type">{{ type }}</option></select></label>
-        <div *ngFor="let log of filteredLogs" class="log-row"><time>{{ log.createdAt | date:'short' }}</time><strong>{{ log.action }}</strong><span>{{ log.targetType }} #{{ log.targetId }}</span><small>{{ log.details | json }}</small></div>
+        <div class="panel-heading"><div><h2>Audit Log</h2><p>Review important system activity and changes.</p></div></div>
+        <div class="audit-toolbar"><label>Filter by type <select [(ngModel)]="auditFilter"><option value="all">All Events</option><option *ngFor="let type of auditTypes()" [value]="type">{{ type }}</option></select></label><input [(ngModel)]="auditSearch" placeholder="Search by user, event or details..." aria-label="Search audit log" /><button type="button" (click)="exportAuditLogs()">⇩ Export</button></div>
+        <div class="audit-table-head"><span>Date & Time</span><span>Event</span><span>Actor</span><span>Target / Details</span></div>
+        <div *ngFor="let log of filteredLogs" class="log-row"><time>{{ log.createdAt | date:'mediumDate' }}<small>{{ log.createdAt | date:'shortTime' }}</small></time><span class="event-cell"><i>●</i><span><strong>{{ log.action }}</strong><small>System activity recorded.</small></span></span><span>user #{{ log.actorUserId }}<small>System user</small></span><span>{{ log.targetType }} #{{ log.targetId }}<small>{{ log.details | json }}</small></span></div>
       </section>
-      <section class="panel"><h2>Pending System Deletion Requests</h2><p *ngIf="deletionRequests().length === 0">No pending deletion requests.</p><div *ngFor="let request of deletionRequests()" class="log-row"><span>User #{{ request.targetUserId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveDeletion(request.id)">Approve permanent deletion</button></div></section>
-      <section class="panel"><h2>Pending Group Deletion Requests</h2><p *ngIf="groupDeletionRequests().length === 0">No pending group deletion requests.</p><div *ngFor="let request of groupDeletionRequests()" class="log-row"><span>Group #{{ request.groupId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveGroupDeletion(request.id)">Approve group deletion</button><button type="button" (click)="rejectGroupDeletion(request.id)">Reject</button></div></section>
+      <div class="deletion-grid">
+        <section class="panel deletion-panel"><h2>Pending System Deletion Requests</h2><p class="panel-subtitle">Review and take action on user removal requests.</p><p *ngIf="deletionRequests().length === 0" class="empty-request">✓<strong>No pending system deletion requests</strong><span>All clear! There are no user removal requests awaiting review.</span></p><div *ngFor="let request of deletionRequests()" class="log-row"><span>User #{{ request.targetUserId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveDeletion(request.id)">Approve permanent deletion</button></div></section>
+        <section class="panel deletion-panel"><h2>Pending Group Deletion Requests</h2><p class="panel-subtitle">Review and take action on group deletion requests.</p><p *ngIf="groupDeletionRequests().length === 0" class="empty-request">✓<strong>No pending group deletion requests</strong><span>All clear! There are no group deletion requests awaiting review.</span></p><div *ngFor="let request of groupDeletionRequests()" class="log-row"><span>Group #{{ request.groupId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveGroupDeletion(request.id)">Approve group deletion</button><button type="button" (click)="rejectGroupDeletion(request.id)">Reject</button></div></section>
+      </div>
     </main>
+    </app-authenticated-shell>
   `,
   styles: [`
     .admin-page {
@@ -45,6 +62,15 @@ import { User } from '../../models/user';
       color: var(--dark);
       padding-bottom: 40px;
     }
+
+    .admin-breadcrumb { display:flex; align-items:center; gap:10px; margin:0 auto 18px; padding:12px 18px; max-width:var(--max-content-width); background:var(--bg-white); border:1px solid var(--grey-lighter); border-radius:var(--radius-md); color:var(--grey); font-size:12px; }
+    .admin-breadcrumb span:first-child { color:var(--dark); }
+    .admin-actions { display:flex; gap:8px; margin-left:auto; }
+    .admin-actions a { padding:8px 11px; border:1px solid var(--grey-lighter); border-radius:var(--radius-md); color:var(--dark); text-decoration:none; font-size:12px; font-weight:600; }
+    .admin-actions a:hover { border-color:var(--primary-orange); color:var(--primary-orange); }
+    .admin-heading { max-width:var(--max-content-width); margin:0 auto 16px; }
+    .admin-heading h1 { margin:0 0 4px; padding:0; }
+    .admin-heading p, .panel-heading p { margin:0; color:var(--grey); font-size:12px; }
 
     header {
       height: var(--header-height);
@@ -108,8 +134,8 @@ import { User } from '../../models/user';
 
     .summary-grid article {
       display: flex;
-      flex-direction: column;
-      gap: 8px;
+      align-items:center;
+      gap:14px;
       padding: 16px;
       background: var(--bg-white);
       border: 1px solid var(--grey-lighter);
@@ -117,10 +143,28 @@ import { User } from '../../models/user';
     }
 
     .summary-grid strong {
-      font-size: 24px;
+      display:block;
+      font-size: 30px;
       font-weight: 700;
       color: var(--primary-orange);
     }
+
+    .summary-grid b { display:block; font-size:13px; }
+    .summary-grid span { display:block; margin-top:4px; font-size:11px; }
+    .summary-icon { width:44px; height:44px; flex:0 0 44px; display:inline-flex; align-items:center; justify-content:center; border-radius:10px; font-size:22px; }
+    .summary-icon.orange { background:#FFF0E4; color:var(--primary-orange); }
+    .summary-icon.purple { background:#F0EEFF; color:#4F46E5; }
+    .summary-icon.green { background:#E4F7EC; color:#16A34A; }
+    .summary-icon.blue { background:#EAF1FF; color:#2563EB; }
+
+    .panel-heading { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px; }
+    .panel-heading h2 { margin:0 0 4px; }
+    .audit-toolbar { display:flex; align-items:flex-end; gap:12px; margin-bottom:16px; }
+    .audit-toolbar label { display:flex; align-items:center; gap:10px; margin:0; white-space:nowrap; }
+    .audit-toolbar select, .audit-toolbar input { height:38px; }
+    .audit-toolbar input { flex:1; min-width:160px; }
+    .audit-toolbar button { height:38px; margin:0; white-space:nowrap; }
+    .audit-table-head { display:grid; grid-template-columns:1fr 1.5fr 1fr 1.2fr; padding:10px 12px; background:var(--bg-light); color:var(--charcoal); font-size:11px; font-weight:700; }
 
     .summary-grid span {
       font-size: 13px;
@@ -135,6 +179,27 @@ import { User } from '../../models/user';
       border-top: 1px solid var(--grey-lighter);
       font-size: 13px;
     }
+
+    .user-row { grid-template-columns: 1.6fr 1.1fr .7fr .7fr; align-items:center; }
+    .user-cell { display:flex; align-items:center; gap:10px; }
+    .user-cell i { width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center; border-radius:50%; background:#4F46E5; color:#fff; font-style:normal; font-weight:700; }
+    .user-cell b, .user-row > span:not(.user-cell) b { display:block; }
+    .user-row > span > small, .user-cell span small { display:block; margin-top:2px; }
+    .user-row em { display:inline-block; padding:4px 7px; border-radius:5px; background:#E8EEF8; color:#44546A; font-size:11px; font-style:normal; font-weight:700; }
+    .user-row em.role-superAdmin { background:#F0EEFF; color:#6D3DCE; }
+    .user-row em.role-groupAdmin { background:#EAF1FF; color:#2563EB; }
+    .log-row { grid-template-columns:1fr 1.5fr 1fr 1.2fr; align-items:center; color:var(--charcoal); }
+    .log-row time, .log-row > span { display:flex; flex-direction:column; gap:3px; }
+    .log-row small { font-size:11px; }
+    .event-cell { flex-direction:row !important; align-items:center; gap:10px !important; }
+    .event-cell i { width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; border-radius:7px; background:#F0EEFF; color:#6D3DCE; font-style:normal; }
+    .deletion-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; max-width:var(--max-content-width); margin:0 auto; }
+    .deletion-panel { margin:0; min-height:190px; }
+    .panel-subtitle { margin:-10px 0 12px; color:var(--grey); font-size:11px; }
+    .empty-request { min-height:108px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:#65A95C; text-align:center; }
+    .empty-request:first-line { font-size:25px; }
+    .empty-request strong { color:var(--dark); font-size:13px; }
+    .empty-request span { color:var(--grey); font-size:11px; }
 
     .user-row.heading,
     .log-row.heading {
@@ -175,6 +240,12 @@ import { User } from '../../models/user';
       color: #065F46;
     }
 
+    .reason-modal { position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(23, 32, 42, .35); }
+    .reason-dialog { width: min(100%, 440px); display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--bg-white); border-radius: var(--radius-lg); box-shadow: 0 16px 40px rgba(23, 32, 42, .2); }
+    .reason-dialog h2 { margin: 0; font-size: 20px; }
+    .reason-dialog textarea { min-height: 110px; resize: vertical; padding: 10px 12px; border: 1px solid var(--grey-lighter); border-radius: var(--radius-md); font: inherit; }
+    .reason-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
     button {
       background: var(--primary-orange);
       color: white;
@@ -198,6 +269,10 @@ import { User } from '../../models/user';
     }
 
     @media (max-width: 768px) {
+      .admin-breadcrumb { align-items:flex-start; flex-wrap:wrap; }
+      .admin-actions { width:100%; margin-left:0; }
+      .admin-actions a { flex:1; text-align:center; }
+      .summary-grid { grid-template-columns:1fr 1fr; }
       h1 {
         font-size: 24px;
       }
@@ -211,6 +286,13 @@ import { User } from '../../models/user';
       .log-row {
         grid-template-columns: 1fr;
       }
+
+      .audit-toolbar { align-items:stretch; flex-direction:column; }
+      .audit-toolbar label { align-items:flex-start; flex-direction:column; }
+      .audit-table-head { display:none; }
+      .deletion-grid { grid-template-columns:1fr; margin:0 16px; }
+
+      .summary-grid article { align-items:flex-start; }
     }
   `],
 })
@@ -221,10 +303,21 @@ export class SuperAdminPage {
   deletionRequests = signal<import('../../models/request').AppRequest[]>([]);
   groupDeletionRequests = signal<import('../../models/request').AppRequest[]>([]);
   auditFilter = 'all';
+  auditSearch = '';
   message = signal('');
+  reasonDialog = signal<number | null>(null);
+  reasonValue = '';
+  reasonError = '';
 
   auditTypes = computed(() => [...new Set(this.logs().map((log) => log.action))]);
-  get filteredLogs(): AuditLog[] { return this.auditFilter === 'all' ? this.logs() : this.logs().filter((log) => log.action === this.auditFilter); }
+  get filteredLogs(): AuditLog[] {
+    const search = this.auditSearch.trim().toLowerCase();
+    return this.logs().filter((log) => {
+      const matchesType = this.auditFilter === 'all' || log.action === this.auditFilter;
+      const matchesSearch = !search || `${log.action} ${log.actorUserId} ${log.targetType} ${log.targetId} ${JSON.stringify(log.details)}`.toLowerCase().includes(search);
+      return matchesType && matchesSearch;
+    });
+  }
 
   constructor(private readonly api: ApiService) {}
 
@@ -256,8 +349,33 @@ export class SuperAdminPage {
   rejectGroupDeletion(requestId: number): void {
     const storedUser = localStorage.getItem('currentUser');
     const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
-    const reason = window.prompt('Reason for rejection') || '';
-    if (!userId || !reason) return;
+    if (!userId) return;
+    this.reasonValue = '';
+    this.reasonError = '';
+    this.reasonDialog.set(requestId);
+  }
+
+  submitReason(): void {
+    const storedUser = localStorage.getItem('currentUser');
+    const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
+    const requestId = this.reasonDialog();
+    const reason = this.reasonValue.trim();
+    if (!userId || requestId === null) return;
+    if (!reason) {
+      this.reasonError = 'A reason is required.';
+      return;
+    }
+    this.reasonDialog.set(null);
     this.api.rejectGroupDeletion(requestId, userId, reason).subscribe({ next: (response) => { this.message.set(response.message); this.groupDeletionRequests.update((requests) => requests.filter((request) => request.id !== requestId)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to reject group deletion.'); } });
+  }
+
+  exportAuditLogs(): void {
+    const rows = [['Date', 'Event', 'Actor', 'Target', 'Details'], ...this.filteredLogs.map((log) => [log.createdAt, log.action, `User #${log.actorUserId}`, `${log.targetType} #${log.targetId}`, JSON.stringify(log.details)])];
+    const csv = rows.map((row) => row.map((value) => `"${value.replace(/"/g, '""')}"`).join(',')).join('\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    link.download = 'better-chat-audit-log.csv';
+    link.click();
+    URL.revokeObjectURL(link.href);
   }
 }

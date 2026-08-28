@@ -5,61 +5,14 @@ import { FormsModule } from '@angular/forms';
 import { Group } from '../../models/group';
 import { Channel } from '../../models/channel';
 import { ApiService } from '../../services/api.service';
+import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
 
 @Component({
   selector: 'app-groups-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, AuthenticatedShellComponent],
   template: `
-    <main class="app-shell">
-      <header class="topbar">
-        <div class="topbar-brand">
-          <div class="topbar-brand-icon">B</div>
-          <span>Better Chat</span>
-        </div>
-
-        <div class="topbar-tools">
-          <button class="icon-button" type="button" aria-label="Notifications">🔔</button>
-          <div class="user-avatar">U</div>
-          <div class="user-info">
-            <span>User</span>
-          </div>
-        </div>
-      </header>
-
-      <div class="workspace">
-        <nav class="sidebar" aria-label="Main navigation">
-          <div class="sidebar-brand">
-            <div class="sidebar-brand-icon">B</div>
-            <span class="sidebar-brand-text">Better Chat</span>
-          </div>
-
-          <div class="nav-list">
-            <a routerLink="/dashboard" class="nav-link">
-              <span class="nav-icon">📊</span>
-              <span>Dashboard</span>
-            </a>
-            <a routerLink="/groups" class="nav-link active">
-              <span class="nav-icon">👥</span>
-              <span>Groups</span>
-            </a>
-            <a routerLink="/request-group" class="nav-link">
-              <span class="nav-icon">➕</span>
-              <span>Requests</span>
-            </a>
-            <a routerLink="/profile" class="nav-link">
-              <span class="nav-icon">⚙️</span>
-              <span>Settings</span>
-            </a>
-            <a href="#" class="nav-link nav-link-logout" (click)="$event.preventDefault(); logout()">
-              <span class="nav-icon">🚪</span>
-              <span>Logout</span>
-            </a>
-          </div>
-        </nav>
-
-        <section class="content">
-          <div class="main-content">
+    <app-authenticated-shell>
             <div class="page-header">
               <h1>Groups</h1>
               <p class="page-subtitle">Discover communities and join conversations</p>
@@ -67,31 +20,40 @@ import { ApiService } from '../../services/api.service';
 
             <div class="search-controls">
               <input class="search-input" [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)" placeholder="Search groups..." aria-label="Search groups" />
-              <button type="button" class="btn-primary" routerLink="/request-group">Request Group</button>
+              <button type="button" class="btn-primary request-button" routerLink="/request-group"><span aria-hidden="true">+</span> Request Group</button>
             </div>
+
+            <div class="results-summary"><strong>{{ filteredGroups().length }}</strong> communities available</div>
 
             <div *ngIf="message()" class="alert alert-error">{{ message() }}</div>
 
             <div class="group-grid">
               <article *ngFor="let group of filteredGroups()" class="group-card card">
-                <h3>{{ group.name }}</h3>
+                <div class="group-card-header">
+                  <div class="group-title">
+                    <div class="group-icon" aria-hidden="true">{{ groupInitial(group.name) }}</div>
+                    <h3>{{ group.name }}</h3>
+                  </div>
+                  <span *ngIf="isPending(group)" class="badge badge-pending">Pending</span>
+                </div>
                 <p>{{ group.description }}</p>
-                <div class="group-footer">
-                  <small>{{ group.memberIds.length }} members • Min. age {{ group.minimumAge }}</small>
+                <div class="group-meta">
+                  <span><strong aria-hidden="true">●</strong> {{ group.memberIds.length }} Members</span>
+                  <span><strong aria-hidden="true">◉</strong> {{ group.minimumAge }} Minimum Age</span>
                 </div>
                 <div *ngIf="isMember(group)" class="member-tools">
                   <div class="channel-links" *ngIf="channelsByGroup()[group.id]?.length; else noChannels">
                     <a *ngFor="let channel of channelsByGroup()[group.id]" [routerLink]="['/chat-room', group.id, channel.id]"># {{ channel.name }}</a>
                   </div>
-                  <ng-template #noChannels><small>No chat rooms yet.</small></ng-template>
+                  <ng-template #noChannels><small class="muted-line">No chat rooms yet.</small></ng-template>
+                  <span class="public-label"><strong aria-hidden="true">◉</strong> Public Group</span>
                   <button type="button" class="btn-secondary" (click)="proposeChannel(group.id)">Propose Channel</button>
                   <a *ngIf="isAdmin(group)" class="admin-link" [routerLink]="['/group-admin', group.id]">Manage Group</a>
                 </div>
                 <div class="group-actions">
-                  <span *ngIf="isPending(group)" class="badge badge-pending">Pending</span>
                   <span *ngIf="!isMember(group) && !isPending(group) && !isEligible(group)" class="badge badge-unavailable">Age restricted</span>
                   <button *ngIf="!isMember(group) && !isPending(group) && isEligible(group)" type="button" class="btn-primary" (click)="requestJoin(group.id)">Request to Join</button>
-                  <button *ngIf="isMember(group)" type="button" class="btn-secondary" (click)="viewGroup(group.id)">View Group</button>
+                  <button *ngIf="isMember(group)" type="button" class="btn-primary view-button" (click)="viewGroup(group.id)">View Group <span aria-hidden="true">→</span></button>
                 </div>
               </article>
             </div>
@@ -99,10 +61,31 @@ import { ApiService } from '../../services/api.service';
             <div *ngIf="filteredGroups().length === 0" class="empty-state">
               <p>No groups found</p>
             </div>
-          </div>
-        </section>
-      </div>
-    </main>
+
+            <section class="request-banner">
+              <div class="banner-icon" aria-hidden="true">i</div>
+              <div>
+                <strong>Need a new community?</strong>
+                <p>If you cannot find the right group, request to create a new one.</p>
+              </div>
+              <button type="button" class="btn-secondary" routerLink="/request-group">Request New Group</button>
+            </section>
+
+            <div *ngIf="proposalGroupId() !== null" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="proposal-title">
+              <div class="proposal-dialog">
+                <h2 id="proposal-title">Propose Channel</h2>
+                <label for="proposal-name">Channel name</label>
+                <input id="proposal-name" [(ngModel)]="proposalName" />
+                <label for="proposal-description">Description</label>
+                <textarea id="proposal-description" [(ngModel)]="proposalDescription"></textarea>
+                <p *ngIf="proposalError()" class="alert alert-error">{{ proposalError() }}</p>
+                <div class="proposal-actions">
+                  <button type="button" class="btn-secondary" (click)="cancelProposal()">Cancel</button>
+                  <button type="button" class="btn-primary" (click)="submitProposal()">Submit</button>
+                </div>
+              </div>
+            </div>
+    </app-authenticated-shell>
   `,
   styles: [
     `
@@ -316,6 +299,8 @@ import { ApiService } from '../../services/api.service';
         margin-bottom: 24px;
       }
 
+      .request-button { display: inline-flex; align-items: center; gap: 8px; }
+
       .search-input {
         flex: 1;
         padding: 12px 14px;
@@ -329,6 +314,16 @@ import { ApiService } from '../../services/api.service';
         outline: none;
         border-color: var(--primary-orange);
         box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
+      }
+
+      .results-summary {
+        margin: -8px 0 16px;
+        color: var(--grey);
+        font-size: 13px;
+      }
+
+      .results-summary strong {
+        color: var(--dark);
       }
 
       .btn-primary {
@@ -390,7 +385,18 @@ import { ApiService } from '../../services/api.service';
         display: flex;
         flex-direction: column;
         gap: 12px;
+        min-height: 210px;
       }
+
+      .group-card-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .group-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+      .group-icon { width: 42px; height: 42px; flex: 0 0 42px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--orange-soft); color: var(--primary-orange); font-size: 16px; font-weight: 700; }
 
       .group-card h3 {
         margin: 0;
@@ -404,15 +410,37 @@ import { ApiService } from '../../services/api.service';
         color: var(--grey);
       }
 
-      .group-footer {
-        font-size: 12px;
+      .group-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 12px 0;
+        border-top: 1px solid var(--grey-lighter);
+        border-bottom: 1px solid var(--grey-lighter);
         color: var(--grey);
+        font-size: 12px;
+      }
+
+      .group-meta span + span {
+        padding-left: 8px;
+        border-left: 1px solid var(--grey-lighter);
       }
 
       .group-actions {
         display: flex;
         gap: 8px;
+        margin-top: auto;
       }
+
+      .view-button { width: 100%; justify-content: space-between; }
+      .public-label { color: var(--grey); font-size: 12px; }
+      .muted-line { padding: 4px 0; }
+
+      .request-banner { display: flex; align-items: center; gap: 14px; margin-top: 24px; padding: 18px; border: 1px solid #C7D8FF; border-radius: var(--radius-lg); background: #F5F8FF; color: #214D9B; }
+      .request-banner > div:nth-child(2) { flex: 1; }
+      .request-banner strong { display: block; margin-bottom: 3px; }
+      .request-banner p { margin: 0; color: #526B9E; font-size: 13px; }
+      .banner-icon { width: 32px; height: 32px; flex: 0 0 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #3B6DDB; color: #fff; font-weight: 700; }
 
       .member-tools {
         display: flex;
@@ -473,6 +501,54 @@ import { ApiService } from '../../services/api.service';
         color: var(--grey);
       }
 
+      .proposal-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 200;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(23, 32, 42, 0.35);
+      }
+
+      .proposal-dialog {
+        width: min(100%, 440px);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 24px;
+        background: var(--bg-white);
+        border-radius: var(--radius-lg);
+        box-shadow: 0 16px 40px rgba(23, 32, 42, 0.2);
+      }
+
+      .proposal-dialog h2 {
+        margin: 0 0 8px;
+      }
+
+      .proposal-dialog input,
+      .proposal-dialog textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px 12px;
+        border: 1px solid var(--grey-lighter);
+        border-radius: var(--radius-md);
+        font: inherit;
+      }
+
+      .proposal-dialog textarea {
+        min-height: 90px;
+        resize: vertical;
+      }
+
+      .proposal-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 8px;
+      }
+
       @media (max-width: 1024px) {
         .sidebar {
           width: 180px;
@@ -526,6 +602,9 @@ import { ApiService } from '../../services/api.service';
           flex-direction: column;
         }
 
+        .request-banner { align-items: flex-start; flex-wrap: wrap; }
+        .request-banner button { width: 100%; }
+
         .btn-primary {
           width: 100%;
         }
@@ -546,6 +625,10 @@ export class GroupsPage implements OnInit {
   channelsByGroup = signal<Record<number, Channel[]>>({});
   pendingGroupIds = signal(new Set<number>());
   searchTerm = signal('');
+  proposalGroupId = signal<number | null>(null);
+  proposalError = signal('');
+  proposalName = '';
+  proposalDescription = '';
 
   constructor(
     private readonly api: ApiService
@@ -577,6 +660,7 @@ export class GroupsPage implements OnInit {
 
   isMember(group: Group): boolean { return this.currentUserId !== null && group.memberIds.includes(this.currentUserId); }
   isAdmin(group: Group): boolean { return this.currentUserId !== null && (group.adminIds || []).includes(this.currentUserId); }
+  groupInitial(name: string): string { return name.trim().charAt(0).toUpperCase() || 'G'; }
   isPending(group: Group): boolean { return this.pendingGroupIds().has(group.id); }
   isEligible(group: Group): boolean { return this.currentUserAge === null || this.currentUserAge >= Number(group.minimumAge || 0); }
   filteredGroups = computed(() => {
@@ -602,14 +686,28 @@ export class GroupsPage implements OnInit {
   }
 
   proposeChannel(groupId: number): void {
+    this.proposalGroupId.set(groupId);
+    this.proposalName = '';
+    this.proposalDescription = '';
+    this.proposalError.set('');
+  }
+
+  cancelProposal(): void {
+    this.proposalGroupId.set(null);
+  }
+
+  submitProposal(): void {
     const storedUser = localStorage.getItem('currentUser');
     const user = storedUser ? (JSON.parse(storedUser) as { id: number }) : null;
-    if (!user) return;
-    const name = window.prompt('Channel name') || '';
-    const description = window.prompt('Channel description') || '';
-    if (!name || !description) return;
-    this.api.requestChannel(groupId, user.id, { name, description }).subscribe({
-      next: () => { this.message.set('Channel request submitted.'); },
+    const groupId = this.proposalGroupId();
+    const name = this.proposalName.trim();
+    if (!user || groupId === null) return;
+    if (!name) {
+      this.proposalError.set('Channel name is required.');
+      return;
+    }
+    this.api.requestChannel(groupId, user.id, { name, description: this.proposalDescription.trim() }).subscribe({
+      next: () => { this.message.set('Channel request submitted.'); this.cancelProposal(); },
       error: (error) => { this.message.set(error?.error?.message || 'Failed to submit channel request.'); },
     });
   }

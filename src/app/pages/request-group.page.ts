@@ -1,56 +1,107 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { ApiService } from '../services/api.service';
+import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 
 @Component({
   selector: 'app-request-group-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, AuthenticatedShellComponent],
   template: `
-    <main class="request-shell">
-      <header class="topbar"><a routerLink="/dashboard">Better Chat</a><span>{{ currentUserName }}</span></header>
-      <div class="workspace">
-        <nav class="sidebar"><a routerLink="/dashboard">Dashboard</a><a routerLink="/groups">Groups</a><a routerLink="/dashboard">Requests</a><a routerLink="/profile">Profile</a><a href="#" (click)="$event.preventDefault(); logout()">Logout</a></nav>
-        <section class="content">
-          <div class="form-container">
-            <h1>Request New Group</h1>
-            <p>Submit this request for Super Admin review.</p>
-            <div class="form-row">
-              <label>Group Name</label>
-              <input [(ngModel)]="proposedName" />
-            </div>
+    <app-authenticated-shell>
+        <section class="request-content">
+          <div class="request-card">
+            <header class="request-card-header">
+              <div class="request-heading-icon" aria-hidden="true">👥</div>
+              <div>
+                <h1>Request New Group</h1>
+                <p>Submit this request for Super Admin review.</p>
+              </div>
+            </header>
 
-            <div class="form-row">
-              <label>Description</label>
-              <textarea [(ngModel)]="description"></textarea>
-            </div>
+            <div class="request-card-body">
+              <form class="group-form" (ngSubmit)="submit()">
+                <div class="form-row">
+                  <label for="group-name">Group Name <span class="required">*</span></label>
+                  <small>Choose a clear and unique name for your community.</small>
+                  <input id="group-name" [(ngModel)]="proposedName" name="proposedName" placeholder="Enter group name" required />
+                </div>
 
-            <div class="form-row">
-              <label>Minimum Age</label>
-              <input type="number" [(ngModel)]="minimumAge" />
-            </div>
+                <div class="form-row">
+                  <label for="group-description">Description <span class="required">*</span></label>
+                  <small>Provide a short description of what this group is about.</small>
+                  <textarea id="group-description" [(ngModel)]="description" name="description" placeholder="Enter group description" required></textarea>
+                </div>
 
-            <div class="form-row">
-              <label>Theme Colour</label>
-              <input [(ngModel)]="themeColor" placeholder="#2563eb" />
-            </div>
+                <div class="form-row">
+                  <label for="minimum-age">Minimum Age <span class="required">*</span></label>
+                  <small>Minimum age required to join this group.</small>
+                  <input id="minimum-age" type="number" [(ngModel)]="minimumAge" name="minimumAge" placeholder="Enter minimum age" min="1" required />
+                </div>
 
-            <div class="form-row">
-              <label>Message (Optional)</label>
-              <textarea [(ngModel)]="message"></textarea>
-            </div>
+                <div class="form-row">
+                  <label for="theme-colour">Theme Colour <span class="required">*</span></label>
+                  <small>Enter a hex colour code to represent your group.</small>
+                  <div class="colour-input"><span [style.backgroundColor]="themeColor" aria-hidden="true"></span><input id="theme-colour" [(ngModel)]="themeColor" name="themeColor" placeholder="#2563eb" required /></div>
+                  <small>Example: #2563eb</small>
+                </div>
 
-            <button (click)="submit()">Submit Group Request</button>
-            <p *ngIf="feedback">{{ feedback }}</p>
+                <div class="form-row">
+                  <label for="request-message">Message <span class="optional">(Optional)</span></label>
+                  <small>Add any additional message for the Super Admin.</small>
+                  <textarea id="request-message" [(ngModel)]="message" name="message" placeholder="Enter additional message here"></textarea>
+                </div>
+
+                <p *ngIf="feedback" class="feedback">{{ feedback }}</p>
+                <footer class="form-actions">
+                  <button type="button" class="btn-back" (click)="back()">← <span>Back</span></button>
+                  <button type="submit" class="btn-submit">👥 <span>Submit Group Request</span></button>
+                </footer>
+              </form>
+
+            </div>
           </div>
         </section>
-      </div>
-    </main>
+    </app-authenticated-shell>
   `,
   styles: [
     `
+      .request-content { width: 100%; }
+      .request-card { overflow: hidden; background: var(--bg-white); border: 1px solid var(--grey-lighter); border-radius: var(--radius-lg); box-shadow: 0 8px 24px rgba(31, 41, 55, .06); }
+      .request-card-header { display: flex; align-items: center; gap: 16px; padding: 24px; border-bottom: 1px solid var(--grey-lighter); }
+      .request-heading-icon { width: 48px; height: 48px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 48px; border-radius: 50%; background: var(--orange-soft); font-size: 22px; }
+      .request-card-header h1 { margin: 0 0 4px; font-size: 24px; }
+      .request-card-header p { margin: 0; color: var(--grey); font-size: 13px; }
+      .request-card-body { display: block; padding: 24px; }
+      .group-form { min-width: 0; }
+      .form-row { display: flex; flex-direction: column; gap: 5px; margin: 0 0 18px; }
+      .form-row label { margin: 0; font-size: 13px; font-weight: 700; }
+      .form-row small { color: var(--grey); font-size: 11px; }
+      .form-row input, .form-row textarea { width: 100%; height: 40px; padding: 9px 11px; }
+      .form-row textarea { min-height: 88px; }
+      .required { color: var(--danger); }
+      .optional { color: var(--grey); font-weight: 400; }
+      .colour-input { display: flex; align-items: center; gap: 10px; padding: 3px 10px 3px 7px; border: 1px solid var(--grey-lighter); border-radius: var(--radius-md); background: var(--bg-white); }
+      .colour-input span { width: 18px; height: 18px; flex: 0 0 18px; border-radius: 3px; background: var(--primary-orange); }
+      .colour-input input { border: 0; padding-left: 0; box-shadow: none; }
+      .colour-input input:focus { box-shadow: none; }
+      .feedback { padding: 10px 12px; border-radius: var(--radius-md); background: var(--success-light); color: #065F46; font-size: 13px; }
+      .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--grey-lighter); }
+      .form-actions button { height: 42px; margin: 0; }
+      .btn-back { min-width: 128px; background: transparent; border: 1px solid var(--grey-lighter); color: var(--dark); }
+      .btn-back:hover { background: var(--bg-light); }
+      .btn-submit { min-width: 190px; background: var(--primary-orange); color: #fff; }
+      .btn-submit:hover { background: #EA580C; }
+      .submission-guide { align-self: start; padding: 16px; border: 1px solid #DDE3F5; border-radius: var(--radius-md); background: #FAFBFF; color: var(--dark); }
+      .submission-guide h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 16px; font-size: 14px; }
+      .submission-guide h2 span { width: 23px; height: 23px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #7655E8; color: #fff; }
+      .submission-guide p { margin: 0 0 12px; color: var(--grey); font-size: 12px; }
+      .submission-guide ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+      .submission-guide li::before { content: '✓'; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 8px; border: 1px solid var(--success); border-radius: 50%; color: var(--success); font-weight: 700; }
+      .guide-note { display: flex; gap: 9px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #E5E7EB; color: #526B9E; font-size: 11px; line-height: 1.45; }
+
       .request-shell {
         display: flex;
         flex-direction: column;
@@ -179,6 +230,10 @@ import { ApiService } from '../services/api.service';
       }
 
       @media (max-width: 768px) {
+        .request-card-body { grid-template-columns: 1fr; padding: 18px; }
+        .request-card-header { padding: 18px; }
+        .form-actions { align-items: stretch; flex-direction: column-reverse; }
+        .form-actions button { width: 100%; }
         .workspace {
           grid-template-columns: 1fr;
         }
@@ -220,6 +275,10 @@ export class RequestGroupPage implements OnInit {
     localStorage.removeItem('currentUser');
     void this.api;
     window.location.href = '/login';
+  }
+
+  back(): void {
+    void this.router.navigate(['/dashboard']);
   }
 
   submit(): void {

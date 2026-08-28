@@ -1,24 +1,22 @@
 import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
 
 @Component({
   selector: 'app-profile-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, AuthenticatedShellComponent],
     template: `
+      <app-authenticated-shell>
       <main class="profile-page">
-        <header class="topbar-simple">
-          <div class="topbar-back">
-            <a routerLink="/dashboard">← Back to Dashboard</a>
-          </div>
-          <h1>My Profile</h1>
-        </header>
-
         <section class="profile-container">
           <div class="profile-card card">
+            <div class="page-header">
+              <h1>My Profile</h1>
+              <p class="page-subtitle">Manage your account details</p>
+            </div>
             <div class="profile-header">
                 <div class="profile-avatar">{{ email()?.charAt(0).toUpperCase() || 'U' }}</div>
               <h2>{{ firstName }} {{ lastName }}</h2>
@@ -61,6 +59,7 @@ import { ApiService } from '../../services/api.service';
           </div>
         </section>
       </main>
+      </app-authenticated-shell>
     `,
     styles: [`
       .profile-page {

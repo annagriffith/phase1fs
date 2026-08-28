@@ -5,89 +5,37 @@ import { ApiService } from '../services/api.service';
 import { Group } from '../models/group';
 import { AppRequest } from '../models/request';
 import { User } from '../models/user';
+import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 
 type DashboardView = 'discover' | 'myGroups' | 'myRequests';
 
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, AuthenticatedShellComponent],
   template: `
-    <main class="app-shell">
-      <header class="topbar">
-        <div class="topbar-brand">
-          <div class="topbar-brand-icon">B</div>
-          <span>Better Chat</span>
-        </div>
-
-        <div class="topbar-tools">
-          <button class="icon-button" type="button" aria-label="Notifications">🔔</button>
-          <div class="user-avatar">{{ loggedInUser()?.firstName?.charAt(0) || 'U' }}</div>
-          <div class="user-info">
-            <span>{{ loggedInUser()?.firstName || 'User' }}</span>
-            <span class="role-badge">{{ getUserRoleLabel() }}</span>
-          </div>
-        </div>
-      </header>
-
-      <div class="workspace">
-        <nav class="sidebar" aria-label="Main navigation">
-          <div class="sidebar-brand">
-            <div class="sidebar-brand-icon">B</div>
-            <span class="sidebar-brand-text">Better Chat</span>
-          </div>
-
-          <div class="nav-list">
-            <a routerLink="/dashboard" class="nav-link active">
-              <span class="nav-icon">📊</span>
-              <span>Dashboard</span>
-            </a>
-            <a routerLink="/groups" class="nav-link">
-              <span class="nav-icon">👥</span>
-              <span>Groups</span>
-            </a>
-            <a routerLink="/request-group" class="nav-link">
-              <span class="nav-icon">➕</span>
-              <span>Requests</span>
-            </a>
-            <a routerLink="/profile" class="nav-link">
-              <span class="nav-icon">⚙️</span>
-              <span>Settings</span>
-            </a>
-
-            <a *ngIf="loggedInUser()?.role === 'superAdmin'" routerLink="/super-admin" class="nav-link">
-              <span class="nav-icon">👑</span>
-              <span>Super Admin</span>
-            </a>
-
-            <a href="#" class="nav-link nav-link-logout" (click)="$event.preventDefault(); logout()">
-              <span class="nav-icon">🚪</span>
-              <span>Logout</span>
-            </a>
-          </div>
-        </nav>
-
-        <section class="content">
-          <div class="main-content">
+    <app-authenticated-shell>
             <div class="page-header">
-              <h1>Welcome, {{ loggedInUser()?.firstName || 'User' }}</h1>
-              <p class="page-subtitle">Manage your groups, chats, and settings</p>
+              <h1>Welcome back, {{ loggedInUser()?.firstName || 'User' }}! <span aria-hidden="true">👋</span></h1>
+              <p class="page-subtitle">Manage your groups, chats, requests, and settings.</p>
             </div>
 
             <div class="dashboard-grid">
-              <div class="stat-card">
-                <div class="stat-number">{{ myGroups().length }}</div>
-                <div class="stat-label">My Groups</div>
-              </div>
-              <div class="stat-card">
-                <div class="stat-number">{{ myRequests().length }}</div>
-                <div class="stat-label">Pending Requests</div>
-              </div>
-              <div class="stat-card">
-                <div class="stat-number">{{ discoverGroups().length }}</div>
-                <div class="stat-label">Available Groups</div>
-              </div>
+              <a class="stat-card" routerLink="/groups">
+                <div class="stat-icon stat-icon-orange" aria-hidden="true">👥</div>
+                <div><div class="stat-number">{{ myGroups().length }}</div><div class="stat-label">My Groups</div><small>Groups you are a member of</small></div>
+              </a>
+              <a class="stat-card" routerLink="/request-group">
+                <div class="stat-icon stat-icon-purple" aria-hidden="true">◷</div>
+                <div><div class="stat-number">{{ myRequests().length }}</div><div class="stat-label">Pending Requests</div><small>Requests awaiting your action</small></div>
+              </a>
+              <a class="stat-card" routerLink="/groups">
+                <div class="stat-icon stat-icon-green" aria-hidden="true">👥</div>
+                <div><div class="stat-number">{{ discoverGroups().length }}</div><div class="stat-label">Available Groups</div><small>Groups you can join</small></div>
+              </a>
             </div>
+
+            <div *ngIf="message()" class="dashboard-message">{{ message() }}</div>
 
             <div class="section">
               <h2>Your Groups</h2>
@@ -96,9 +44,8 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
                   <p>No groups yet. <a routerLink="/groups">Join a group</a></p>
                 </div>
                 <div *ngFor="let group of myGroups().slice(0, 3)" class="group-item card">
-                  <h3>{{ group.name }}</h3>
-                  <p>{{ group.description }}</p>
-                  <small>{{ group.memberIds.length }} members</small>
+                  <div class="group-row-main"><div class="group-icon" aria-hidden="true">{{ groupInitial(group.name) }}</div><div><h3>{{ group.name }}</h3><p>{{ group.description }}</p></div></div>
+                  <div class="group-row-footer"><small>♟ {{ group.memberIds.length }} {{ group.memberIds.length === 1 ? 'member' : 'members' }}</small><a class="card-action" routerLink="/groups">Open group <span aria-hidden="true">→</span></a></div>
                 </div>
               </div>
               <div *ngIf="myGroups().length > 3" class="section-footer">
@@ -113,216 +60,25 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
               </div>
               <div *ngIf="myRequests().length > 0" class="request-list">
                 <div *ngFor="let request of myRequests()" class="request-item card">
-                  <div class="request-header">
+                  <div class="request-icon" aria-hidden="true">♙</div><div class="request-header">
                     <span class="request-title">{{ requestLabel(request) }}</span>
                     <span class="status-badge" [ngClass]="'status-' + request.status">{{ request.status | titlecase }}</span>
                   </div>
-                  <small *ngIf="request.rejectionReason">Reason: {{ request.rejectionReason }}</small>
+                  <small *ngIf="request.rejectionReason">Reason: {{ request.rejectionReason }}</small><span class="request-arrow" aria-hidden="true">›</span>
                 </div>
               </div>
+              <a class="section-action" routerLink="/request-group">View requests</a>
             </div>
-          </div>
-        </section>
-      </div>
-    </main>
+
+            <section class="community-banner">
+              <div class="banner-icon" aria-hidden="true">i</div>
+              <div><strong>Create a new community</strong><p>Can't find the right group? Submit a request to create a new one.</p></div>
+              <a class="banner-action" routerLink="/request-group">👥 Request New Group</a>
+            </section>
+    </app-authenticated-shell>
   `,
   styles: [
     `
-      .app-shell {
-        display: flex;
-        flex-direction: column;
-        min-height: 100vh;
-      }
-
-      .topbar {
-        height: var(--header-height);
-        background-color: var(--bg-white);
-        border-bottom: 1px solid var(--grey-lighter);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 var(--content-padding);
-        position: sticky;
-        top: 0;
-        z-index: 100;
-      }
-
-      .topbar-brand {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        font-size: 16px;
-        font-weight: 600;
-        color: var(--dark);
-      }
-
-      .topbar-brand-icon {
-        width: 32px;
-        height: 32px;
-        border-radius: var(--radius-md);
-        background: linear-gradient(135deg, var(--primary-orange), var(--orange-light));
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: white;
-        font-weight: 700;
-      }
-
-      .topbar-tools {
-        display: flex;
-        align-items: center;
-        gap: 16px;
-      }
-
-      .icon-button {
-        background: none;
-        border: none;
-        font-size: 20px;
-        cursor: pointer;
-        padding: 8px;
-        border-radius: var(--radius-md);
-        transition: background-color 160ms ease;
-      }
-
-      .icon-button:hover {
-        background-color: var(--bg-light);
-      }
-
-      .user-avatar {
-        width: 36px;
-        height: 36px;
-        border-radius: 50%;
-        background: linear-gradient(135deg, var(--primary-orange), var(--orange-light));
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: white;
-        font-weight: 600;
-        font-size: 14px;
-      }
-
-      .user-info {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        color: var(--dark);
-        font-size: 14px;
-      }
-
-      .role-badge {
-        font-size: 11px;
-        color: var(--grey);
-        background-color: var(--bg-light);
-        padding: 2px 6px;
-        border-radius: var(--radius-sm);
-      }
-
-      .workspace {
-        display: flex;
-        flex: 1;
-      }
-
-      .sidebar {
-        width: var(--sidebar-width);
-        background-color: var(--bg-white);
-        border-right: 1px solid var(--grey-lighter);
-        padding: var(--content-padding);
-        display: flex;
-        flex-direction: column;
-        gap: 24px;
-        overflow-y: auto;
-      }
-
-      .sidebar-brand {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 8px;
-        padding-bottom: 16px;
-        border-bottom: 1px solid var(--grey-lighter);
-      }
-
-      .sidebar-brand-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: var(--radius-md);
-        background: linear-gradient(135deg, var(--primary-orange), var(--orange-light));
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: white;
-        font-weight: 700;
-        font-size: 14px;
-      }
-
-      .sidebar-brand-text {
-        font-size: 14px;
-        font-weight: 600;
-        color: var(--dark);
-      }
-
-      .nav-list {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        flex: 1;
-      }
-
-      .nav-link {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 12px 16px;
-        color: var(--charcoal);
-        text-decoration: none;
-        border-radius: var(--radius-md);
-        font-size: 14px;
-        font-weight: 500;
-        transition: all 160ms ease;
-        border-left: 3px solid transparent;
-      }
-
-      .nav-link:hover {
-        background-color: var(--bg-light);
-        color: var(--primary-orange);
-      }
-
-      .nav-link.active {
-        background-color: var(--orange-soft);
-        color: var(--primary-orange);
-        border-left-color: var(--primary-orange);
-        font-weight: 600;
-      }
-
-      .nav-icon {
-        width: 20px;
-        height: 20px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 16px;
-      }
-
-      .nav-link-logout {
-        margin-top: auto;
-        border-top: 1px solid var(--grey-lighter);
-        padding-top: 16px;
-      }
-
-      .content {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        padding: var(--content-padding);
-        overflow-y: auto;
-      }
-
-      .main-content {
-        max-width: var(--max-content-width);
-        margin: 0 auto;
-        width: 100%;
-      }
-
       .page-header {
         margin-bottom: var(--section-spacing);
       }
@@ -332,6 +88,8 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
         font-weight: 700;
         margin: 0 0 8px 0;
       }
+
+      .page-header h1 span { color: var(--primary-orange); }
 
       .page-subtitle {
         font-size: 14px;
@@ -347,12 +105,56 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
       }
 
       .stat-card {
+        display: block;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        color: inherit;
+        text-decoration: none;
+        transition: border-color 160ms ease, transform 160ms ease;
         background: var(--bg-white);
         border: 1px solid var(--grey-lighter);
         border-radius: var(--radius-lg);
         padding: 20px;
-        text-align: center;
+        text-align: left;
       }
+
+      .stat-card:hover {
+        border-color: var(--primary-orange);
+        transform: translateY(-2px);
+      }
+
+      .card-action,
+      .section-action {
+        display: inline-block;
+        margin-top: 12px;
+        color: var(--primary-orange);
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+
+      .card-action:hover,
+      .section-action:hover {
+        text-decoration: underline;
+      }
+
+      .dashboard-message {
+        margin-bottom: var(--section-spacing);
+        padding: 12px 14px;
+        border: 1px solid var(--orange-light);
+        border-radius: var(--radius-md);
+        background: var(--orange-soft);
+        color: #7C2D12;
+      }
+
+      .community-banner { display: flex; align-items: center; gap: 14px; margin-top: 24px; padding: 18px; border: 1px solid #C9D7FF; border-radius: var(--radius-lg); background: #F5F8FF; color: #214D9B; }
+      .community-banner > div:nth-child(2) { flex: 1; }
+      .community-banner strong { display: block; margin-bottom: 4px; }
+      .community-banner p { margin: 0; color: #526B9E; font-size: 13px; }
+      .banner-icon { width: 40px; height: 40px; flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; background: #4F46E5; color: #fff; font-weight: 700; font-size: 20px; }
+      .banner-action { display: inline-flex; align-items: center; padding: 11px 14px; border-radius: var(--radius-md); background: #4F46E5; color: #fff; text-decoration: none; font-size: 13px; font-weight: 700; white-space: nowrap; }
+      .banner-action:hover { background: #4338CA; }
 
       .stat-number {
         font-size: 32px;
@@ -363,8 +165,15 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
 
       .stat-label {
         font-size: 14px;
-        color: var(--grey);
+        font-weight: 700;
+        color: var(--dark);
       }
+
+      .stat-card small { display: block; margin-top: 6px; font-size: 12px; }
+      .stat-icon { width: 60px; height: 60px; flex: 0 0 60px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; font-size: 28px; }
+      .stat-icon-orange { background: #FFF0E4; color: var(--primary-orange); }
+      .stat-icon-purple { background: #F0EEFF; color: #4F46E5; }
+      .stat-icon-green { background: #E4F7EC; color: #16A34A; }
 
       .section {
         margin-bottom: var(--section-spacing);
@@ -391,6 +200,13 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
         padding: 16px;
       }
 
+      .group-item { display: flex; flex-direction: column; gap: 14px; }
+      .group-row-main { display: flex; align-items: center; gap: 14px; }
+      .group-icon { width: 44px; height: 44px; flex: 0 0 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; background: #F0EEFF; color: #4F46E5; font-weight: 700; }
+      .group-row-main h3 { margin: 0 0 4px; }
+      .group-row-main p { margin: 0; }
+      .group-row-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--grey-lighter); }
+
       .group-item h3,
       .request-item h3 {
         margin: 0 0 8px 0;
@@ -415,6 +231,11 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
         align-items: center;
         margin-bottom: 8px;
       }
+
+      .request-item { position: relative; display: flex; align-items: center; gap: 12px; min-height: 68px; }
+      .request-header { flex: 1; }
+      .request-icon { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: #FFF4D6; color: #D97706; font-size: 22px; }
+      .request-arrow { font-size: 28px; color: var(--charcoal); }
 
       .request-title {
         font-size: 14px;
@@ -478,54 +299,9 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
       }
 
       @media (max-width: 1024px) {
-        .sidebar {
-          width: 180px;
-          padding: 16px;
-        }
       }
 
       @media (max-width: 768px) {
-        .workspace {
-          flex-direction: column;
-        }
-
-        .sidebar {
-          width: 100%;
-          border-right: none;
-          border-bottom: 1px solid var(--grey-lighter);
-          flex-direction: row;
-          overflow-x: auto;
-          gap: 0;
-          padding: 0;
-        }
-
-        .sidebar-brand {
-          display: none;
-        }
-
-        .nav-list {
-          flex-direction: row;
-          gap: 0;
-          width: 100%;
-        }
-
-        .nav-link {
-          border-left: none;
-          border-bottom: 3px solid transparent;
-          border-radius: 0;
-          padding: 12px 20px;
-        }
-
-        .nav-link.active {
-          border-bottom-color: var(--primary-orange);
-          border-left: none;
-        }
-
-        .nav-link-logout {
-          border-top: none;
-          padding-top: 12px;
-        }
-
         .dashboard-grid {
           grid-template-columns: 1fr;
         }
@@ -534,6 +310,9 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
         .request-list {
           grid-template-columns: 1fr;
         }
+
+        .community-banner { align-items: flex-start; flex-wrap: wrap; }
+        .banner-action { width: 100%; justify-content: center; }
       }
     `,
   ],
@@ -641,6 +420,8 @@ export class DashboardPage implements OnInit {
     if (request.type === 'deleteUser') return 'System user request';
     return 'Member report';
   }
+
+  groupInitial(name: string): string { return name.trim().charAt(0).toUpperCase() || 'G'; }
 
   getUserRoleLabel(): string {
     const role = this.loggedInUser()?.role;
