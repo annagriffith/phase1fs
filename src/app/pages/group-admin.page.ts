@@ -152,7 +152,7 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
         <h3>Pending Channel Requests</h3>
         <p *ngIf="channelRequests().length === 0">No pending channel requests.</p>
         <div *ngFor="let request of channelRequests()" class="request-row">
-          <span><strong>{{ request.proposedName }}</strong> - {{ request.description }}</span>
+          <span><strong>{{ request.proposedName }}</strong> - {{ request.description }}<small class="requester-detail">Requested by {{ request.requesterName || ('User #' + request.requesterId) }}<span *ngIf="request.requesterEmail"> ({{ request.requesterEmail }})</span></small></span>
           <button type="button" (click)="approveChannel(request.id)">Approve</button>
           <button type="button" (click)="rejectChannel(request.id)">Reject</button>
         </div>
@@ -437,7 +437,7 @@ export class GroupAdminPage implements OnInit {
 
   approveChannel(requestId: number): void {
     if (!this.requesterId || !this.group) return;
-    this.api.approveChannelRequest(this.group.id, requestId, this.requesterId).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to approve channel.'); } });
+    this.api.approveChannelRequest(this.group.id, requestId, this.requesterId).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback.set(error?.status === 403 ? 'This channel proposal must be reviewed by another Group Admin.' : (error?.error?.message || 'Failed to approve channel.')); } });
   }
 
   rejectChannel(requestId: number): void {

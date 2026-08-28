@@ -25,9 +25,9 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
                 <div class="stat-icon stat-icon-orange" aria-hidden="true">👥</div>
                 <div><div class="stat-number">{{ myGroups().length }}</div><div class="stat-label">My Groups</div><small>Groups you are a member of</small></div>
               </a>
-              <a class="stat-card" routerLink="/request-group">
+              <a class="stat-card" routerLink="/requests">
                 <div class="stat-icon stat-icon-purple" aria-hidden="true">◷</div>
-                <div><div class="stat-number">{{ myRequests().length }}</div><div class="stat-label">Pending Requests</div><small>Requests awaiting your action</small></div>
+                <div><div class="stat-number">{{ pendingRequests().length }}</div><div class="stat-label">Pending Requests</div><small>Requests awaiting your action</small></div>
               </a>
               <a class="stat-card" routerLink="/groups">
                 <div class="stat-icon stat-icon-green" aria-hidden="true">👥</div>
@@ -55,11 +55,11 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
 
             <div class="section">
               <h2>Pending Requests</h2>
-              <div *ngIf="myRequests().length === 0" class="empty-state">
+              <div *ngIf="pendingRequests().length === 0" class="empty-state">
                 <p>No pending requests</p>
               </div>
-              <div *ngIf="myRequests().length > 0" class="request-list">
-                <div *ngFor="let request of myRequests()" class="request-item card">
+              <div *ngIf="pendingRequests().length > 0" class="request-list">
+                <div *ngFor="let request of pendingRequests()" class="request-item card">
                   <div class="request-icon" aria-hidden="true">♙</div><div class="request-header">
                     <span class="request-title">{{ requestLabel(request) }}</span>
                     <span class="status-badge" [ngClass]="'status-' + request.status">{{ request.status | titlecase }}</span>
@@ -67,7 +67,7 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
                   <small *ngIf="request.rejectionReason">Reason: {{ request.rejectionReason }}</small><span class="request-arrow" aria-hidden="true">›</span>
                 </div>
               </div>
-              <a class="section-action" routerLink="/request-group">View requests</a>
+              <a class="section-action" routerLink="/requests">View requests</a>
             </div>
 
             <section class="community-banner">
@@ -324,6 +324,8 @@ export class DashboardPage implements OnInit {
   loggedInUser = signal<Omit<User, 'password'> | null>(null);
   activeView: DashboardView = 'discover';
   message = signal('');
+
+  pendingRequests = computed(() => this.myRequests().filter((request) => request.status === 'pending'));
 
   discoverGroups = computed(() => {
     const memberGroupIds = new Set(this.myGroups().map((group) => group.id));

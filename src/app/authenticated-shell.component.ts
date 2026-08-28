@@ -26,7 +26,7 @@ import { User } from './models/user';
           <div class="nav-list">
             <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" class="nav-link"><span class="nav-icon">📊</span>Dashboard</a>
             <a routerLink="/groups" routerLinkActive="active" class="nav-link"><span class="nav-icon">👥</span>Groups</a>
-            <a routerLink="/request-group" routerLinkActive="active" class="nav-link"><span class="nav-icon">➕</span>Requests</a>
+            <a routerLink="/requests" routerLinkActive="active" class="nav-link"><span class="nav-icon">➕</span>Requests</a>
             <a routerLink="/profile" routerLinkActive="active" class="nav-link"><span class="nav-icon">⚙️</span>Settings</a>
             <a *ngIf="user?.role === 'superAdmin'" routerLink="/super-admin" routerLinkActive="active" class="nav-link"><span class="nav-icon">👑</span>Super Admin</a>
             <a href="#" class="nav-link nav-link-logout" (click)="$event.preventDefault(); logout()"><span class="nav-icon">🚪</span>Logout</a>

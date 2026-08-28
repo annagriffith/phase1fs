@@ -994,7 +994,11 @@ app.get('/api/groups/:groupId/channel-requests', (req, res) => {
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group) return res.status(404).json({ message: 'Group not found.' });
   if (!isGroupAdmin(group, requester.id) && requester.role !== 'superAdmin') return res.status(403).json({ message: 'Group admin access required.' });
-  return res.json(loadRequests().filter((item) => item.type === 'createChannel' && item.groupId === groupId && item.status === 'pending'));
+  const pendingRequests = loadRequests().filter((item) => item.type === 'createChannel' && item.groupId === groupId && item.status === 'pending');
+  return res.json(pendingRequests.map((request) => {
+    const user = getUserById(loadUsers(), request.requesterId);
+    return { ...request, requesterName: user ? `${user.firstName} ${user.lastName}` : 'Unknown user', requesterEmail: user?.email || '' };
+  }));
 });
 
 app.post('/api/groups/:groupId/channel-requests/:requestId/approve', (req, res) => {

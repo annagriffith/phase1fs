@@ -248,6 +248,15 @@
       "targetId": 1,
       "details": {},
       "createdAt": "2026-08-26T08:17:56.233Z"
+    },
+    {
+      "id": 4,
+      "action": "profile_updated",
+      "actorUserId": 1,
+      "targetType": "user",
+      "targetId": 1,
+      "details": {},
+      "createdAt": "2026-08-28T09:39:39.130Z"
     }
   ],
   "bannedEmails": []
