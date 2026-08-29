@@ -119,10 +119,6 @@ export class ApiService {
     return this.http.get<Channel & { groupName: string; users: (User & { isGroupAdmin: boolean })[] }>(`${this.baseUrl}/groups/${groupId}/channels/${channelId}`, { headers: this.asRequesterHeader(requesterId) });
   }
 
-  joinChannel(groupId: number, channelId: number, requesterId: number): Observable<Channel> {
-    return this.http.post<Channel>(`${this.baseUrl}/groups/${groupId}/channels/${channelId}/join`, {}, { headers: this.asRequesterHeader(requesterId) });
-  }
-
   requestChannel(
     groupId: number,
     requesterId: number,
@@ -203,18 +199,6 @@ export class ApiService {
 
   reviewUserReport(requestId: number, requesterId: number): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`${this.baseUrl}/admin/user-reports/${requestId}/review`, {}, { headers: this.asRequesterHeader(requesterId) });
-  }
-
-  requestUserDeletion(groupId: number, targetUserId: number, requesterId: number, message: string): Observable<AppRequest> {
-    return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/delete-user-requests`, { targetUserId, message }, { headers: this.asRequesterHeader(requesterId) });
-  }
-
-  getUserDeletionRequests(requesterId: number): Observable<AppRequest[]> {
-    return this.http.get<AppRequest[]>(`${this.baseUrl}/admin/delete-user-requests`, { headers: this.asRequesterHeader(requesterId) });
-  }
-
-  approveUserDeletion(requestId: number, requesterId: number): Observable<{ message: string }> {
-    return this.http.post<{ message: string }>(`${this.baseUrl}/admin/delete-user-requests/${requestId}/approve`, {}, { headers: this.asRequesterHeader(requesterId) });
   }
 
   requestGroupDeletion(groupId: number, requesterId: number, message: string): Observable<AppRequest> {

@@ -9,13 +9,14 @@
 
 # 1. Project Overview
 
-BetterCampus Chat is my Phase 1 project for 3813ICT. It is a campus-style chat app where users can register, log in, join groups, and chat in group channels.
+Better Chat is my Phase 1 project for 3813ICT. It is a campus-style chat app where users can register, log in, join groups, and chat in group channels.
 
-The system has three user roles:
+The system has two global user roles:
 
 - Regular User
-- Group Administrator
 - Super Administrator
+
+Group Administrator is not a global role. A user becomes a Group Admin for a specific group only when their user ID is added to that group's adminIds list.
 
 The implemented stack is:
 
@@ -29,16 +30,16 @@ The implemented stack is:
 Implemented features:
 
 - Angular project with standalone components
-- Express backend with 50+ REST API endpoints
+- Express backend with 45+ REST API endpoints
 - Server-side JSON file persistence (server/data/data.json)
 - Complete user authentication and profile management
 - Group creation requests with super admin approval
 - Group membership requests with age validation
-- Channel proposal and approval workflows
-- Ban reporting and admin approval system
-- User deletion with permanent email blocking
+- Channel proposal workflow for normal members; Group Admins can create channels directly in their own group
+- Direct group ban/unban by Group Admins, plus a separate user report workflow reviewed by the Super Admin
+- Direct group ban/unban by Group Admins, plus a separate user report workflow reviewed by the Super Admin
 - Comprehensive audit logging
-- Role-based access control (user, groupAdmin, superAdmin)
+- Role-based access control (user, superAdmin globally; Group Admin is per-group via group.adminIds)
 - Prototype chat room interface with REST-loaded participant tracking; real-time messaging remains Phase 2
 
 ---
@@ -74,7 +75,7 @@ The following requirements are based on the assignment specification and lecture
 | FR10 | Age | Groups have a minimum age that applies to all channels, and users below that age cannot join. |
 | FR11 | Channels | Groups can have zero or more channels, and users can request new channels for admin approval. |
 | FR12 | Requests | Rejected requests must include a reason, and submitted requests cannot be cancelled. |
-| FR13 | Administration | Group admins can ban users from their group; only the super admin can permanently remove a user from the system. |
+| FR13 | Administration | Group admins can ban/unban users from their own group directly; they can also report a user to the Super Admin for review. |
 | FR14 | Audit | The super admin can view and filter audit records. |
 | FR15 | Chat | Group members can access group channels, see users currently in a room, and receive join/leave notifications. |
 | FR16 | Storage | In Phase 1, users, groups, and channels are stored in a server-side JSON file. |
@@ -105,7 +106,7 @@ The application uses the following data structures, all persisted in server/data
 | firstName | string | User first name for profile/display. |
 | lastName | string | User last name for profile/display. |
 | age | number | Used for age-restricted group access rules. |
-| role | 'user' \| 'groupAdmin' \| 'superAdmin' | Controls permissions. Only one superAdmin exists. |
+| role | 'user' \| 'superAdmin' | Global system role. Group Admin status is per-group via group.adminIds, not a global role. Only one superAdmin exists. |
 | banned | boolean | Indicates whether the user is system-banned (deprecated; modern ban is via group.bannedUserIds). |
 
 ## Group
@@ -137,15 +138,16 @@ The application uses the following data structures, all persisted in server/data
 | Field | Type | Purpose | Examples |
 |---|---|---|---|
 | id | number | Unique request identifier. | |
-| type | string | Request category. | 'joinGroup', 'createGroup', 'createChannel', 'banMember', 'deleteUser', 'deleteGroup' |
+| type | string | Request category. | 'joinGroup', 'createGroup', 'createChannel', 'userReport', 'deleteGroup' |
 | requesterId | number | User ID who initiated the request. | |
-| groupId | number | (conditional) Group ID for group-related requests. | joinGroup, createChannel, banMember, deleteGroup |
-| targetUserId | number | (conditional) User ID being acted upon. | banMember, deleteUser |
+| groupId | number | (conditional) Group ID for group-related requests. | joinGroup, createChannel, userReport, deleteGroup |
+| targetUserId | number | (conditional) User ID being acted upon. | userReport |
 | proposedName | string | (conditional) Proposed name for group or channel. | createGroup, createChannel |
 | description | string | (conditional) Description for group or channel. | createGroup, createChannel |
 | minimumAge | number | (conditional) Min age for group. | createGroup |
 | themeColor | string | (conditional) Color for group. | createGroup |
-| message | string | (conditional) Reason or message from requester. | createGroup, banMember, deleteUser, deleteGroup |
+| message | string | (conditional) Reason or message from requester. | createGroup, deleteGroup |
+| reason | string | (conditional) Reason given by a Group Admin reporting a user. | userReport |
 | status | string | Request state. | 'pending', 'approved', 'rejected' |
 | rejectionReason | string | (conditional) Reason for rejection. | (populated if status === 'rejected') |
 | reviewedBy | number | (conditional) User ID who reviewed the request. | (populated if status !== 'pending') |
@@ -168,9 +170,9 @@ The application uses the following data structures, all persisted in server/data
 
 | Field | Type | Use |
 |---|---|---|
-| email | string | Email permanently blocked from registration after user deletion. |
+| email | string | Email address blocked from re-registration. |
 
-This structure ensures that deleted users cannot re-register under the same email address.
+This list is checked during registration to reject blocked email addresses. It stays empty in the current Phase 1 build since there is no active workflow that adds an email to it.
 
 ---
 
@@ -187,6 +189,7 @@ Current implementation uses **Angular 22 with standalone components**. No shared
 | **DashboardPage** | src/app/pages/dashboard.page.ts | Main user landing page; shows my groups, pending requests, logout. |
 | **ProfilePage** | src/app/pages/profile/profile.page.ts | User profile view/edit; email is read-only. |
 | **GroupsPage** | src/app/pages/groups/groups.page.ts | Browse all groups, search, request to join. |
+| **GroupOverviewPage** | src/app/pages/group-overview/group-overview.page.ts | Group overview: details, membership status, and list of channels (each with its own Open action). |
 | **GroupAdminPage** | src/app/pages/group-admin.page.ts | Group admin controls: edit group, manage members, approve/reject requests, manage channels. |
 | **SuperAdminPage** | src/app/pages/super-admin/super-admin.page.ts | Super admin dashboard: approve/reject group creation, view audit logs, manage bans/deletions. |
 | **ChatRoomPage** | src/app/pages/chat-room/chat-room.page.ts | Group channel chat interface; shows participants, displays messages, send message. |
@@ -204,6 +207,7 @@ Current implementation uses **Angular 22 with standalone components**. No shared
 |---|---|---|
 | **authGuard** | src/app/auth.guard.ts | Checks for currentUser in localStorage; redirects to /login if missing. |
 | **roleGuard** | src/app/auth.guard.ts | Checks user role against route requirement; redirects to /dashboard if unauthorized. |
+| **groupAdminGuard** | src/app/auth.guard.ts | Checks that the current user's ID is in the requested group's adminIds; redirects to /dashboard if not. Applies to all users, including Super Admin. |
 
 ## Routes
 
@@ -215,8 +219,9 @@ Current implementation uses **Angular 22 with standalone components**. No shared
 | /dashboard | DashboardPage | authGuard | Main user area |
 | /profile | ProfilePage | authGuard | User profile |
 | /groups | GroupsPage | authGuard | Group discovery |
+| /groups/:groupId | GroupOverviewPage | authGuard | Group overview and channel list |
 | /request-group | RequestGroupPage | authGuard | Submit a group creation request |
-| /group-admin/:groupId | GroupAdminPage | authGuard | Group admin console |
+| /group-admin/:groupId | GroupAdminPage | authGuard, groupAdminGuard | Group admin console |
 | /admin/group-requests | AdminGroupRequestsPage | authGuard, roleGuard | Review group creation requests |
 | /super-admin | SuperAdminPage | authGuard, roleGuard | Super admin console |
 | /chat-room/:groupId/:channelId | ChatRoomPage | authGuard | Channel chat |
@@ -252,7 +257,7 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 |---|---|---|---|---|
 | POST | /api/login | — | { email, password } | Authenticate user; returns user object (no password) |
 | POST | /api/register | — | { firstName, lastName, email, age, password } | Create new user account |
-| GET | /api/test | — | — | Health check; returns { message: "BetterCampus server is working" } |
+| GET | /api/test | — | — | Health check; returns { message: "Better Chat server is working" } |
 
 ### User Profile
 
@@ -326,18 +331,11 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 
 | Method | Route | Auth | Body | Purpose |
 |---|---|---|---|---|
-| POST | /api/groups/:groupId/ban-requests | x-user-id (member) | { targetUserId, message } | Report member for ban |
-| GET | /api/groups/:groupId/ban-requests | x-user-id (admin) | — | List pending ban reports |
-| POST | /api/groups/:groupId/ban-requests/:requestId/approve | x-user-id (admin) | — | Ban user from group |
-| POST | /api/groups/:groupId/ban-requests/:requestId/reject | x-user-id (admin) | { rejectionReason } | Reject ban report |
-
-### User Deletion (System-Wide)
-
-| Method | Route | Auth | Body | Purpose |
-|---|---|---|---|---|
-| POST | /api/groups/:groupId/delete-user-requests | x-user-id (admin) | { targetUserId, message } | Request user system deletion |
-| GET | /api/admin/delete-user-requests | x-user-id (superAdmin) | — | List pending user deletion requests |
-| POST | /api/admin/delete-user-requests/:requestId/approve | x-user-id (superAdmin) | — | Approve and permanently delete user; email blocked |
+| POST | /api/groups/:groupId/members/:userId/ban | x-user-id (admin) | — | Ban a member from the group directly |
+| POST | /api/groups/:groupId/members/:userId/unban | x-user-id (admin) | — | Unban a member (they may request to join again) |
+| POST | /api/groups/:groupId/reports | x-user-id (admin) | { targetUserId, reason } | Report a user to the Super Admin |
+| GET | /api/admin/user-reports | x-user-id (superAdmin) | — | List pending user reports |
+| POST | /api/admin/user-reports/:requestId/review | x-user-id (superAdmin) | — | Mark a user report as reviewed |
 
 ### Group Deletion
 

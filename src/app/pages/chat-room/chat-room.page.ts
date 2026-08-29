@@ -20,7 +20,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
           </div>
           <form class="composer" (ngSubmit)="sendMessage()"><input name="message" [(ngModel)]="draftMessage" placeholder="Type a message..." /><button type="submit">Send</button></form>
         </section>
-        <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users()">◯ {{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users().length }} users online</small></aside>
+        <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users()">{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users().length }} users online</small></aside>
       </div>
     </main>
     </app-authenticated-shell>

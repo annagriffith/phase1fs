@@ -26,7 +26,7 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
                 <div><div class="stat-number">{{ myGroups().length }}</div><div class="stat-label">My Groups</div><small>Groups you are a member of</small></div>
               </a>
               <a class="stat-card" routerLink="/requests">
-                <div class="stat-icon stat-icon-purple" aria-hidden="true">◷</div>
+                <div class="stat-icon stat-icon-purple" aria-hidden="true">R</div>
                 <div><div class="stat-number">{{ pendingRequests().length }}</div><div class="stat-label">Pending Requests</div><small>Requests awaiting your action</small></div>
               </a>
               <a class="stat-card" routerLink="/groups">
@@ -45,11 +45,11 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
                 </div>
                 <div *ngFor="let group of myGroups().slice(0, 3)" class="group-item card">
                   <div class="group-row-main"><div class="group-icon" aria-hidden="true">{{ groupInitial(group.name) }}</div><div><h3>{{ group.name }}</h3><p>{{ group.description }}</p></div></div>
-                  <div class="group-row-footer"><small>{{ group.memberIds.length }} {{ group.memberIds.length === 1 ? 'member' : 'members' }}</small><a class="card-action" routerLink="/groups">Open group <span aria-hidden="true">→</span></a></div>
+                  <div class="group-row-footer"><small>{{ group.memberIds.length }} {{ group.memberIds.length === 1 ? 'member' : 'members' }}</small><a class="card-action" routerLink="/groups">Open group</a></div>
                 </div>
               </div>
               <div *ngIf="myGroups().length > 3" class="section-footer">
-                <a routerLink="/groups">View all groups →</a>
+                <a routerLink="/groups">View all groups</a>
               </div>
             </div>
 
@@ -64,7 +64,7 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
                     <span class="request-title">{{ requestLabel(request) }}</span>
                     <span class="status-badge" [ngClass]="'status-' + request.status">{{ request.status | titlecase }}</span>
                   </div>
-                  <small *ngIf="request.rejectionReason">Reason: {{ request.rejectionReason }}</small><span class="request-arrow" aria-hidden="true">›</span>
+                  <small *ngIf="request.rejectionReason">Reason: {{ request.rejectionReason }}</small>
                 </div>
               </div>
               <a class="section-action" routerLink="/requests">View requests</a>
@@ -479,7 +479,6 @@ export class DashboardPage implements OnInit {
     if (request.type === 'createGroup') return request.proposedName || 'New group request';
     if (request.type === 'createChannel') return request.proposedName || 'Channel request';
     if (request.type === 'deleteGroup') return 'Group deletion request';
-    if (request.type === 'deleteUser') return 'System user request';
     return 'Member report';
   }
 

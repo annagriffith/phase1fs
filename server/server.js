@@ -148,7 +148,7 @@ function addAuditLog(action, actorUserId, targetType, targetId, details) {
 
 app.get('/api/test', (req, res) => {
   res.json({
-    message: 'BetterCampus server is working',
+    message: 'Better Chat server is working',
   });
 });
 
@@ -1140,24 +1140,6 @@ app.post('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res) 
   return res.json(channel);
 });
 
-app.post('/api/groups/:groupId/channels/:channelId/join', (req, res) => {
-  const requester = getRequester(req, loadUsers());
-  const groupId = toId(req.params.groupId);
-  const channelId = toId(req.params.channelId);
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
-  const channels = loadChannels();
-  const channel = channels.find((item) => item.id === channelId && item.groupId === groupId);
-  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
-  if (!group || !channel) return res.status(404).json({ message: 'Channel not found.' });
-  if (!(group.memberIds || []).includes(requester.id) || (group.bannedUserIds || []).includes(requester.id)) return res.status(403).json({ message: 'Group membership is required.' });
-  if ((channel.memberIds || []).includes(requester.id)) return res.status(409).json({ message: 'User is already in this channel.' });
-  channel.memberIds = [...(channel.memberIds || []), requester.id];
-  saveChannels(channels);
-  addAuditLog('channel_joined', requester.id, 'channel', channelId, { groupId });
-  return res.json(channel);
-});
-
 app.delete('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
@@ -1290,25 +1272,6 @@ app.post('/api/admin/user-reports/:requestId/review', (req, res) => {
   return res.json({ message: 'Report marked as reviewed.' });
 });
 
-app.post('/api/groups/:groupId/delete-user-requests', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
-  const groupId = toId(req.params.groupId);
-  const targetUserId = toId(req.body.targetUserId);
-  const group = loadGroups().find((item) => item.id === groupId);
-  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
-  if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  if (!Number.isInteger(targetUserId) || !users.some((user) => user.id === targetUserId)) return res.status(404).json({ message: 'Target user not found.' });
-  if (targetUserId === requester.id) return res.status(400).json({ message: 'You cannot request your own system deletion.' });
-  if ((group.adminIds || []).includes(targetUserId) && group.adminIds.length < 2) return res.status(400).json({ message: 'Assign another group admin before requesting this deletion.' });
-  const requests = loadRequests();
-  if (requests.some((item) => item.type === 'deleteUser' && item.targetUserId === targetUserId && item.status === 'pending')) return res.status(409).json({ message: 'A pending deletion request already exists.' });
-  const deletionRequest = { id: nextId(requests), type: 'deleteUser', requesterId: requester.id, targetUserId, groupId, message: String(req.body.message || '').trim(), status: 'pending', createdAt: new Date().toISOString() };
-  requests.push(deletionRequest); saveRequests(requests);
-  addAuditLog('user_deletion_requested', requester.id, 'user', targetUserId, { groupId });
-  return res.status(201).json(deletionRequest);
-});
-
 app.post('/api/groups/:groupId/delete-requests', (req, res) => {
   const requester = getRequester(req, loadUsers());
   const groupId = toId(req.params.groupId);
@@ -1361,37 +1324,6 @@ app.post('/api/admin/delete-group-requests/:requestId/reject', (req, res) => {
   groupRequest.status = 'rejected'; groupRequest.rejectionReason = reason; groupRequest.reviewedBy = requester.id; groupRequest.reviewedAt = new Date().toISOString();
   saveRequests(requests); addAuditLog('group_deletion_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
   return res.json({ message: 'Group deletion rejected.' });
-});
-
-app.get('/api/admin/delete-user-requests', (req, res) => {
-  const requester = getRequester(req, loadUsers());
-  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
-  if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  return res.json(loadRequests().filter((item) => item.type === 'deleteUser' && item.status === 'pending'));
-});
-
-app.post('/api/admin/delete-user-requests/:requestId/approve', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
-  const requestId = toId(req.params.requestId);
-  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
-  if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  const requests = loadRequests();
-  const deletionRequest = requests.find((item) => item.id === requestId && item.type === 'deleteUser' && item.status === 'pending');
-  if (!deletionRequest) return res.status(404).json({ message: 'Pending deletion request not found.' });
-  const target = users.find((user) => user.id === deletionRequest.targetUserId);
-  if (!target) return res.status(404).json({ message: 'Target user not found.' });
-  const groups = loadGroups();
-  if (groups.some((group) => (group.adminIds || []).length === 1 && group.adminIds[0] === target.id)) return res.status(400).json({ message: 'Assign another admin before deleting this user.' });
-  const data = readDataStore();
-  data.users = users.filter((user) => user.id !== target.id);
-  data.bannedEmails = [...new Set([...data.bannedEmails, target.email.toLowerCase()])];
-  data.groups = groups.map((group) => ({ ...group, memberIds: (group.memberIds || []).filter((id) => id !== target.id), adminIds: (group.adminIds || []).filter((id) => id !== target.id) }));
-  data.channels = data.channels.map((channel) => ({ ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== target.id) }));
-  deletionRequest.status = 'approved'; deletionRequest.reviewedBy = requester.id; deletionRequest.reviewedAt = new Date().toISOString();
-  writeDataStore(data); saveRequests(requests);
-  addAuditLog('user_permanently_deleted', requester.id, 'user', target.id, { email: target.email });
-  return res.json({ message: 'User permanently deleted and email blocked.' });
 });
 
 app.get('/api/admin/users', (req, res) => {

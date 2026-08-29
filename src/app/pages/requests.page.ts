@@ -102,7 +102,6 @@ export class RequestsPage implements OnInit {
     if (request.type === 'createGroup') return 'New group request';
     if (request.type === 'createChannel') return 'Channel proposal';
     if (request.type === 'deleteGroup') return 'Group deletion request';
-    if (request.type === 'deleteUser') return 'System removal request';
     return 'Member report';
   }
 
@@ -113,5 +112,5 @@ export class RequestsPage implements OnInit {
     return groupName || (request.groupId ? `Group #${request.groupId}` : 'System request');
   }
 
-  typeIcon(type: AppRequest['type']): string { return type === 'createChannel' ? '#' : type === 'createGroup' ? '+' : type === 'joinGroup' ? '↗' : '•'; }
+  typeIcon(type: AppRequest['type']): string { return type === 'createChannel' ? '#' : type === 'createGroup' ? '+' : type === 'joinGroup' ? 'J' : 'R'; }
 }

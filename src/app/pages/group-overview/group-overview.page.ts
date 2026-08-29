@@ -15,7 +15,7 @@ type GroupOverview = Group & { channels: Channel[]; isGroupAdmin: boolean };
   imports: [CommonModule, FormsModule, RouterLink, AuthenticatedShellComponent],
   template: `
     <app-authenticated-shell>
-      <a routerLink="/groups" class="back-link">&larr; Back to Groups</a>
+      <a routerLink="/groups" class="back-link">Back to Groups</a>
 
       <p *ngIf="message()" class="alert alert-error">{{ message() }}</p>
 
@@ -29,8 +29,8 @@ type GroupOverview = Group & { channels: Channel[]; isGroupAdmin: boolean };
         </div>
 
         <div class="overview-meta">
-          <span><strong aria-hidden="true">●</strong> {{ g.memberIds.length }} Members</span>
-          <span><strong aria-hidden="true">◉</strong> {{ g.minimumAge }} Minimum Age</span>
+          <span>{{ g.memberIds.length }} Members</span>
+          <span>{{ g.minimumAge }} Minimum Age</span>
           <span class="badge" [class.badge-admin]="g.isGroupAdmin">{{ g.isGroupAdmin ? 'Group Admin' : 'Member' }}</span>
         </div>
 

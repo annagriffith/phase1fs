@@ -58,7 +58,7 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 
                 <p *ngIf="feedback()" class="feedback">{{ feedback() }}</p>
                 <footer class="form-actions">
-                  <button type="button" class="btn-back" (click)="back()">← <span>Back</span></button>
+                  <button type="button" class="btn-back" (click)="back()">Back</button>
                   <button type="submit" class="btn-submit"><span>Submit Group Request</span></button>
                 </footer>
               </form>
@@ -100,7 +100,7 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
       .submission-guide h2 span { width: 23px; height: 23px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #7655E8; color: #fff; }
       .submission-guide p { margin: 0 0 12px; color: var(--grey); font-size: 12px; }
       .submission-guide ul { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
-      .submission-guide li::before { content: '✓'; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 8px; border: 1px solid var(--success); border-radius: 50%; color: var(--success); font-weight: 700; }
+      .submission-guide li::before { content: ''; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 8px; border: 1px solid var(--success); border-radius: 50%; }
       .guide-note { display: flex; gap: 9px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #E5E7EB; color: #526B9E; font-size: 11px; line-height: 1.45; }
 
       .request-shell {

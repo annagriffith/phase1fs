@@ -38,11 +38,11 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
                 </div>
                 <p>{{ group.description }}</p>
                 <div class="group-meta">
-                  <span><strong aria-hidden="true">●</strong> {{ group.memberIds.length }} Members</span>
-                  <span><strong aria-hidden="true">◉</strong> {{ group.minimumAge }} Minimum Age</span>
+                  <span>{{ group.memberIds.length }} Members</span>
+                  <span>{{ group.minimumAge }} Minimum Age</span>
                 </div>
                 <div *ngIf="isMember(group)" class="member-tools">
-                  <span class="public-label"><strong aria-hidden="true">◉</strong> Public Group</span>
+                  <span class="public-label">Public Group</span>
                   <button *ngIf="isAdmin(group)" type="button" class="btn-primary" (click)="createChannel(group.id)">Create Channel</button>
                   <button *ngIf="!isAdmin(group)" type="button" class="btn-secondary" (click)="proposeChannel(group.id)">Propose Channel</button>
                   <a *ngIf="isAdmin(group)" class="admin-link" [routerLink]="['/group-admin', group.id]">Manage Group</a>
@@ -50,7 +50,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
                 <div class="group-actions">
                   <span *ngIf="!isMember(group) && !isPending(group) && !isEligible(group)" class="badge badge-unavailable">Age restricted</span>
                   <button *ngIf="!isMember(group) && !isPending(group) && isEligible(group)" type="button" class="btn-primary" (click)="requestJoin(group.id)">Request to Join</button>
-                  <a *ngIf="isMember(group)" class="btn-primary view-button" [routerLink]="['/groups', group.id]">View Group <span aria-hidden="true">→</span></a>
+                  <a *ngIf="isMember(group)" class="btn-primary view-button" [routerLink]="['/groups', group.id]">View Group</a>
                 </div>
               </article>
             </div>
@@ -663,14 +663,6 @@ export class GroupsPage implements OnInit {
     this.api.createJoinRequest(groupId, this.currentUserId).subscribe({
       next: () => { this.pendingGroupIds.update((ids) => new Set(ids).add(groupId)); this.message.set('Join request submitted. It is pending admin review.'); },
       error: (error) => { this.message.set(error?.error?.message || 'Join request failed.'); },
-    });
-  }
-
-  joinChannel(groupId: number, channelId: number): void {
-    if (!this.currentUserId) return;
-    this.api.joinChannel(groupId, channelId, this.currentUserId).subscribe({
-      next: (channel) => { this.channelsByGroup.update((channels) => ({ ...channels, [groupId]: (channels[groupId] || []).map((item) => item.id === channel.id ? channel : item) })); this.message.set('Joined channel.'); },
-      error: (error) => { this.message.set(error?.error?.message || 'Channel join failed.'); },
     });
   }
 
