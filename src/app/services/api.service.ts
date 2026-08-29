@@ -39,10 +39,6 @@ export class ApiService {
     return this.http.get<Group[]>(`${this.baseUrl}/groups`);
   }
 
-  deleteGroup(groupId: number, requesterId: number): Observable<{ message: string }> {
-    return this.http.delete<{ message: string }>(`${this.baseUrl}/groups/${groupId}`, { headers: this.asRequesterHeader(requesterId) });
-  }
-
   getMyGroups(userId: number): Observable<Group[]> {
     return this.http.get<Group[]>(`${this.baseUrl}/groups/my/${userId}`, { headers: this.asRequesterHeader(userId) });
   }
@@ -181,16 +177,40 @@ export class ApiService {
     return this.http.delete<Group>(`${this.baseUrl}/groups/${groupId}/members/${userId}`, { headers: this.asRequesterHeader(requesterId) });
   }
 
-  banGroupMember(groupId: number, userId: number, requesterId: number): Observable<{ message: string }> {
-    return this.http.post<{ message: string }>(`${this.baseUrl}/groups/${groupId}/members/${userId}/ban`, {}, { headers: this.asRequesterHeader(requesterId) });
+  banGroupMember(groupId: number, targetUserId: number, requesterId: number, reason: string): Observable<AppRequest> {
+    return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/ban-requests`, { targetUserId, reason }, { headers: this.asRequesterHeader(requesterId) });
   }
 
-  unbanGroupMember(groupId: number, userId: number, requesterId: number): Observable<{ message: string }> {
-    return this.http.post<{ message: string }>(`${this.baseUrl}/groups/${groupId}/members/${userId}/unban`, {}, { headers: this.asRequesterHeader(requesterId) });
+  getBanRequests(groupId: number, requesterId: number): Observable<AppRequest[]> {
+    return this.http.get<AppRequest[]>(`${this.baseUrl}/groups/${groupId}/ban-requests`, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  approveBanRequest(groupId: number, requestId: number, requesterId: number): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.baseUrl}/groups/${groupId}/ban-requests/${requestId}/approve`, {}, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  rejectBanRequest(groupId: number, requestId: number, requesterId: number, rejectionReason: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.baseUrl}/groups/${groupId}/ban-requests/${requestId}/reject`, { rejectionReason }, { headers: this.asRequesterHeader(requesterId) });
   }
 
   reportUser(groupId: number, targetUserId: number, requesterId: number, reason: string): Observable<AppRequest> {
     return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/reports`, { targetUserId, reason }, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  requestUserDeletion(groupId: number, targetUserId: number, requesterId: number, reason: string): Observable<AppRequest> {
+    return this.http.post<AppRequest>(`${this.baseUrl}/groups/${groupId}/delete-user-requests`, { targetUserId, reason }, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  getUserDeletionRequests(requesterId: number): Observable<AppRequest[]> {
+    return this.http.get<AppRequest[]>(`${this.baseUrl}/admin/delete-user-requests`, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  approveUserDeletion(requestId: number, requesterId: number): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.baseUrl}/admin/delete-user-requests/${requestId}/approve`, {}, { headers: this.asRequesterHeader(requesterId) });
+  }
+
+  rejectUserDeletion(requestId: number, requesterId: number, rejectionReason: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.baseUrl}/admin/delete-user-requests/${requestId}/reject`, { rejectionReason }, { headers: this.asRequesterHeader(requesterId) });
   }
 
   getUserReports(requesterId: number): Observable<AppRequest[]> {

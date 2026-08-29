@@ -1,4 +1,4 @@
-export type RequestType = 'joinGroup' | 'createGroup' | 'createChannel' | 'deleteGroup' | 'userReport';
+export type RequestType = 'joinGroup' | 'createGroup' | 'createChannel' | 'banMember' | 'deleteUser' | 'deleteGroup' | 'userReport';
 export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'reviewed';
 
 export interface AppRequest {

@@ -96,6 +96,7 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
             <button *ngIf="!member.isGroupAdmin" class="action-secondary" (click)="removeMember(member.id)">Remove from Group</button>
             <button *ngIf="!member.isGroupAdmin" class="action-secondary" (click)="reportMember(member.id)">Report User</button>
             <button *ngIf="!member.isGroupAdmin" class="action-danger" (click)="banMember(member.id)">Ban from Group</button>
+            <button *ngIf="!member.isGroupAdmin" class="action-danger" (click)="requestAccountDeletion(member.id)">Request Account Deletion</button>
           </div>
         </div>
       </details>
@@ -111,11 +112,20 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
       </details>
 
       <details class="card admin-section" *ngIf="groupLoaded()">
+        <summary>Pending Ban Requests<span *ngIf="banRequests().length" class="count-badge">{{ banRequests().length }}</span></summary>
+        <p *ngIf="banRequests().length === 0">No pending ban requests.</p>
+        <div *ngFor="let request of banRequests()" class="request-row">
+          <span>Report on {{ memberName(request.targetUserId || 0) }} by {{ memberName(request.requesterId) }}<small class="requester-detail">{{ request.reason }}</small></span>
+          <button type="button" class="action-primary" (click)="approveBan(request.id)">Approve Ban</button>
+          <button type="button" class="action-secondary" (click)="rejectBan(request.id)">Reject</button>
+        </div>
+      </details>
+
+      <details class="card admin-section" *ngIf="groupLoaded()">
         <summary>Bans</summary>
         <p *ngIf="bannedUsers().length === 0">No users are banned from this group.</p>
         <div *ngFor="let user of bannedUsers()" class="member-row">
           <span>{{ user.firstName }} {{ user.lastName }} - banned from this group</span>
-          <button type="button" class="action-secondary" (click)="unbanMember(user.id)">Unban</button>
         </div>
       </details>
 
@@ -306,6 +316,7 @@ export class GroupAdminPage implements OnInit {
   bannedUsers = signal<User[]>([]);
   channels = signal<Channel[]>([]);
   channelRequests = signal<import('../models/request').AppRequest[]>([]);
+  banRequests = signal<import('../models/request').AppRequest[]>([]);
   feedback = signal('');
   reasonDialog = signal<{ title: string; action: (reason: string) => void } | null>(null);
   reasonValue = '';
@@ -334,18 +345,18 @@ export class GroupAdminPage implements OnInit {
 
   banMember(userId: number): void {
     if (!this.requesterId || !this.group) return;
-    this.api.banGroupMember(this.group.id, userId, this.requesterId).subscribe({
-      next: (response) => { this.feedback.set(response.message); this.loadGroup(); },
-      error: (error) => { this.feedback.set(error?.error?.message || 'Failed to ban member.'); },
-    });
+    this.openReasonDialog('Reason for requesting this ban', (reason) => this.api.banGroupMember(this.group!.id, userId, this.requesterId!, reason).subscribe({
+      next: () => { this.feedback.set('Ban request submitted for review.'); },
+      error: (error) => { this.feedback.set(error?.error?.message || 'Failed to submit ban request.'); },
+    }));
   }
 
-  unbanMember(userId: number): void {
+  requestAccountDeletion(userId: number): void {
     if (!this.requesterId || !this.group) return;
-    this.api.unbanGroupMember(this.group.id, userId, this.requesterId).subscribe({
-      next: (response) => { this.feedback.set(response.message); this.loadGroup(); },
-      error: (error) => { this.feedback.set(error?.error?.message || 'Failed to unban member.'); },
-    });
+    this.openReasonDialog('Reason for requesting account deletion', (reason) => this.api.requestUserDeletion(this.group!.id, userId, this.requesterId!, reason).subscribe({
+      next: () => { this.feedback.set('Account deletion request sent to the Super Admin.'); },
+      error: (error) => { this.feedback.set(error?.error?.message || 'Failed to request account deletion.'); },
+    }));
   }
 
   createChannel(): void {
@@ -481,6 +492,17 @@ export class GroupAdminPage implements OnInit {
   loadModerationRequests(): void {
     if (!this.requesterId || !this.group) return;
     this.api.getChannelRequests(this.group.id, this.requesterId).subscribe({ next: (requests) => { this.channelRequests.set(requests); } });
+    this.api.getBanRequests(this.group.id, this.requesterId).subscribe({ next: (requests) => { this.banRequests.set(requests); } });
+  }
+
+  approveBan(requestId: number): void {
+    if (!this.requesterId || !this.group) return;
+    this.api.approveBanRequest(this.group.id, requestId, this.requesterId).subscribe({ next: () => this.loadGroup(), error: (error) => { this.feedback.set(error?.status === 403 ? 'This ban request must be reviewed by another Group Admin.' : (error?.error?.message || 'Failed to approve ban.')); } });
+  }
+
+  rejectBan(requestId: number): void {
+    if (!this.requesterId || !this.group) return;
+    this.openReasonDialog('Reason for rejection', (reason) => this.api.rejectBanRequest(this.group!.id, requestId, this.requesterId!, reason).subscribe({ next: () => this.loadModerationRequests(), error: (error) => { this.feedback.set(error?.error?.message || 'Failed to reject ban request.'); } }));
   }
 
   approveChannel(requestId: number): void {

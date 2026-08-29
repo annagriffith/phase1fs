@@ -1,8 +1,8 @@
 # 3813ICT Full Stack Development
 ## Assignment Phase 1
 
-**Student Name:** Anna Seby  
-**Student Number:** [Your Student Number]  
+**Student Name:** Anna Seby
+**Student Number:** s5395868
 
 
 ---
@@ -30,14 +30,14 @@ The implemented stack is:
 Implemented features:
 
 - Angular project with standalone components
-- Express backend with 45+ REST API endpoints
+- Express backend REST API covering authentication, groups, channels, and moderation requests
 - Server-side JSON file persistence (server/data/data.json)
 - Complete user authentication and profile management
 - Group creation requests with super admin approval
 - Group membership requests with age validation
 - Channel proposal workflow for normal members; Group Admins can create channels directly in their own group
-- Direct group ban/unban by Group Admins, plus a separate user report workflow reviewed by the Super Admin
-- Direct group ban/unban by Group Admins, plus a separate user report workflow reviewed by the Super Admin
+- Group deletion, member bans, and account deletion are all request-based workflows reviewed by another admin (Super Admin), never performed directly by the requester
+- Group bans are permanent once approved (no unban); a separate user report workflow lets Group Admins escalate concerns to the Super Admin
 - Comprehensive audit logging
 - Role-based access control (user, superAdmin globally; Group Admin is per-group via group.adminIds)
 - Prototype chat room interface with REST-loaded participant tracking; real-time messaging remains Phase 2
@@ -75,7 +75,7 @@ The following requirements are based on the assignment specification and lecture
 | FR10 | Age | Groups have a minimum age that applies to all channels, and users below that age cannot join. |
 | FR11 | Channels | Groups can have zero or more channels, and users can request new channels for admin approval. |
 | FR12 | Requests | Rejected requests must include a reason, and submitted requests cannot be cancelled. |
-| FR13 | Administration | Group admins can ban/unban users from their own group directly; they can also report a user to the Super Admin for review. |
+| FR13 | Administration | Group admins can request a member ban (reviewed/approved by another Group Admin) and can request permanent account deletion for abusive members (reviewed by the Super Admin); bans are permanent once approved and cannot be undone. Group admins can also report a user to the Super Admin for review. |
 | FR14 | Audit | The super admin can view and filter audit records. |
 | FR15 | Chat | Group members can access group channels, see users currently in a room, and receive join/leave notifications. |
 | FR16 | Storage | In Phase 1, users, groups, and channels are stored in a server-side JSON file. |
@@ -138,16 +138,16 @@ The application uses the following data structures, all persisted in server/data
 | Field | Type | Purpose | Examples |
 |---|---|---|---|
 | id | number | Unique request identifier. | |
-| type | string | Request category. | 'joinGroup', 'createGroup', 'createChannel', 'userReport', 'deleteGroup' |
+| type | string | Request category. | 'joinGroup', 'createGroup', 'createChannel', 'banMember', 'deleteUser', 'deleteGroup', 'userReport' |
 | requesterId | number | User ID who initiated the request. | |
-| groupId | number | (conditional) Group ID for group-related requests. | joinGroup, createChannel, userReport, deleteGroup |
-| targetUserId | number | (conditional) User ID being acted upon. | userReport |
+| groupId | number | (conditional) Group ID for group-related requests. | joinGroup, createChannel, banMember, deleteUser, userReport, deleteGroup |
+| targetUserId | number | (conditional) User ID being acted upon. | banMember, deleteUser, userReport |
 | proposedName | string | (conditional) Proposed name for group or channel. | createGroup, createChannel |
 | description | string | (conditional) Description for group or channel. | createGroup, createChannel |
 | minimumAge | number | (conditional) Min age for group. | createGroup |
 | themeColor | string | (conditional) Color for group. | createGroup |
 | message | string | (conditional) Reason or message from requester. | createGroup, deleteGroup |
-| reason | string | (conditional) Reason given by a Group Admin reporting a user. | userReport |
+| reason | string | (conditional) Reason given by a Group Admin for a ban request, account deletion request, or user report. | banMember, deleteUser, userReport |
 | status | string | Request state. | 'pending', 'approved', 'rejected' |
 | rejectionReason | string | (conditional) Reason for rejection. | (populated if status === 'rejected') |
 | reviewedBy | number | (conditional) User ID who reviewed the request. | (populated if status !== 'pending') |
@@ -275,7 +275,6 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 | GET | /api/groups/my/:userId | x-user-id (self) | — | List groups user belongs to |
 | GET | /api/groups/:groupId | x-user-id (admin) | — | Get group details; admin access required |
 | PUT | /api/groups/:groupId | x-user-id (admin) | { name, description, minimumAge, themeColor } | Update group |
-| DELETE | /api/groups/:groupId | x-user-id (admin) | — | Delete group directly (admin fast-path) |
 
 ### Group Join Requests
 
@@ -302,8 +301,8 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 |---|---|---|---|---|
 | POST | /api/groups/:groupId/members/:userId | x-user-id (admin) | — | Add user to group |
 | DELETE | /api/groups/:groupId/members/:userId | x-user-id (admin) | — | Remove user from group |
-| POST | /api/groups/:groupId/admins/:userId/promote | x-user-id (admin) | — | Promote member to group admin |
-| POST | /api/groups/:groupId/admins/:userId/demote | x-user-id (admin) | — | Demote group admin to member |
+| POST | /api/groups/:groupId/admins/:userId/promote | x-user-id (admin of this group) | — | Promote member to group admin (requires the caller to already be an admin of this specific group; Super Admin has no automatic bypass) |
+| POST | /api/groups/:groupId/admins/:userId/demote | x-user-id (admin of this group) | — | Demote group admin to member (requires the caller to already be an admin of this specific group; last admin cannot be demoted) |
 
 ### Channels
 
@@ -329,15 +328,32 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 
 ### Ban Requests
 
+Group bans always go through a request/approval workflow. There is no direct ban action and no unban action — once a ban request is approved, the member is permanently removed from the group.
+
 | Method | Route | Auth | Body | Purpose |
 |---|---|---|---|---|
-| POST | /api/groups/:groupId/members/:userId/ban | x-user-id (admin) | — | Ban a member from the group directly |
-| POST | /api/groups/:groupId/members/:userId/unban | x-user-id (admin) | — | Unban a member (they may request to join again) |
+| POST | /api/groups/:groupId/ban-requests | x-user-id (member) | { targetUserId, reason } | Create a ban request against a group member |
+| GET | /api/groups/:groupId/ban-requests | x-user-id (admin) | — | List pending ban requests for the group |
+| POST | /api/groups/:groupId/ban-requests/:requestId/approve | x-user-id (admin) | — | Approve ban request; permanently bans the member (self-approval by the original requester is blocked) |
+| POST | /api/groups/:groupId/ban-requests/:requestId/reject | x-user-id (admin) | { rejectionReason } | Reject ban request |
 | POST | /api/groups/:groupId/reports | x-user-id (admin) | { targetUserId, reason } | Report a user to the Super Admin |
 | GET | /api/admin/user-reports | x-user-id (superAdmin) | — | List pending user reports |
 | POST | /api/admin/user-reports/:requestId/review | x-user-id (superAdmin) | — | Mark a user report as reviewed |
 
+### Account Deletion Requests (System-Wide)
+
+A Group Admin can request that a user's account be permanently deleted from the entire system. Only the Super Admin can approve this; approval hard-deletes the user, removes them from all groups/channels, and permanently blocks their email from re-registering.
+
+| Method | Route | Auth | Body | Purpose |
+|---|---|---|---|---|
+| POST | /api/groups/:groupId/delete-user-requests | x-user-id (admin) | { targetUserId, reason } | Request permanent deletion of a user's account (blocked if the target is the sole admin of any group with fewer than 2 admins) |
+| GET | /api/admin/delete-user-requests | x-user-id (superAdmin) | — | List pending account deletion requests |
+| POST | /api/admin/delete-user-requests/:requestId/approve | x-user-id (superAdmin) | — | Approve and permanently delete the user's account; blocks their email from future registration |
+| POST | /api/admin/delete-user-requests/:requestId/reject | x-user-id (superAdmin) | { rejectionReason } | Reject account deletion request |
+
 ### Group Deletion
+
+Group deletion is always a request/approval workflow; there is no direct-delete endpoint. A Group Admin submits the request and only the Super Admin can approve it.
 
 | Method | Route | Auth | Body | Purpose |
 |---|---|---|---|---|
@@ -360,8 +376,10 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 
 Design wireframes, storyboards, and flowcharts are located in:
 
-- **design/desktop/**: High-fidelity desktop wireframes showing all key screens
-- **design/storyboards/**: User journey storyboards and interaction flows
+- [design/desktop/11.png](design/desktop/11.png) — desktop wireframe
+- [design/desktop/22.png](design/desktop/22.png) — desktop wireframe
+- [design/desktop/33.png](design/desktop/33.png) — desktop wireframe
+- [design/storyboards/sb.png](design/storyboards/sb.png) — user journey storyboard
 
 Key screens documented:
 

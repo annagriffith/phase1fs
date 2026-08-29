@@ -30,6 +30,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       </div>
       <section class="summary-grid">
         <article><div class="summary-icon orange">G</div><div><strong>{{ groupDeletionRequests().length }}</strong><b>Group deletions</b><span>Pending deletion requests</span></div></article>
+        <article><div class="summary-icon purple">S</div><div><strong>{{ deletionRequests().length }}</strong><b>Account deletions</b><span>Pending account deletion requests</span></div></article>
         <article><div class="summary-icon red">R</div><div><strong>{{ userReports().length }}</strong><b>User reports</b><span>Pending user reports</span></div></article>
         <article><div class="summary-icon green">U</div><div><strong>{{ users().length }}</strong><b>Users</b><span>Registered in system</span></div></article>
         <article><div class="summary-icon blue">A</div><div><strong>{{ logs().length }}</strong><b>Audit events</b><span>Recent system activities</span></div></article>
@@ -54,9 +55,6 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
           <h3>Channel access</h3>
           <p *ngIf="selectedUser()!.channelMemberships.length === 0">No channel access yet.</p>
           <ul><li *ngFor="let channel of selectedUser()!.channelMemberships">{{ channel.name }} <small>({{ channel.groupName }})</small></li></ul>
-          <h3>Group Admin actions</h3>
-          <p *ngIf="eligibleGroups(selectedUser()!).length === 0">No eligible groups.</p>
-          <div *ngIf="eligibleGroups(selectedUser()!).length > 0" class="promotion-row"><select [(ngModel)]="promotionGroupId"><option [ngValue]="null">Select group...</option><option *ngFor="let group of eligibleGroups(selectedUser()!)" [ngValue]="group.id">{{ group.name }}</option></select><button type="button" (click)="promoteSelectedUser()">Promote to Group Admin</button></div>
         </div>
       </div>
       <details class="panel admin-panel" open>
@@ -67,6 +65,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       </details>
       <div class="deletion-grid">
         <section class="panel deletion-panel"><h2>Pending User Reports</h2><p class="panel-subtitle">Review reports submitted by Group Admins.</p><p *ngIf="userReports().length === 0" class="empty-request"><strong>No pending user reports</strong><span>All clear! There are no reports awaiting review.</span></p><div *ngFor="let report of userReports()" class="log-row"><span>Reported: {{ report.reportedUserName }}</span><span>By: {{ report.reportedByName }}</span><span>Group: {{ report.groupName }}</span><span>Reason: {{ report.reason }}<small>{{ report.createdAt | date:'mediumDate' }}</small></span><button type="button" (click)="reviewReport(report.id)">Mark Reviewed</button></div></section>
+        <section class="panel deletion-panel"><h2>Pending Account Deletion Requests</h2><p class="panel-subtitle">Review and take action on account deletion requests.</p><p *ngIf="deletionRequests().length === 0" class="empty-request"><strong>No pending account deletion requests</strong><span>All clear! There are no account deletion requests awaiting review.</span></p><div *ngFor="let request of deletionRequests()" class="log-row"><span>User #{{ request.targetUserId }}</span><span>Requested by User #{{ request.requesterId }}</span><span>Reason: {{ request.reason }}</span><button type="button" (click)="approveDeletion(request.id)">Approve permanent deletion</button><button type="button" (click)="rejectDeletion(request.id)">Reject</button></div></section>
         <section class="panel deletion-panel"><h2>Pending Group Deletion Requests</h2><p class="panel-subtitle">Review and take action on group deletion requests.</p><p *ngIf="groupDeletionRequests().length === 0" class="empty-request"><strong>No pending group deletion requests</strong><span>All clear! There are no group deletion requests awaiting review.</span></p><div *ngFor="let request of groupDeletionRequests()" class="log-row"><span>Group #{{ request.groupId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveGroupDeletion(request.id)">Approve group deletion</button><button type="button" (click)="rejectGroupDeletion(request.id)">Reject</button></div></section>
       </div>
     </main>
@@ -319,15 +318,15 @@ export class SuperAdminPage {
   bannedEmails = signal<string[]>([]);
   logs = signal<AuditLog[]>([]);
   groupDeletionRequests = signal<import('../../models/request').AppRequest[]>([]);
+  deletionRequests = signal<import('../../models/request').AppRequest[]>([]);
   userReports = signal<(import('../../models/request').AppRequest & { reportedUserName?: string; reportedByName?: string; groupName?: string })[]>([]);
   auditFilter = 'all';
   auditSearch = '';
   message = signal('');
-  reasonDialog = signal<number | null>(null);
+  reasonDialog = signal<{ id: number; type: 'group' | 'account' } | null>(null);
   reasonValue = '';
   reasonError = '';
   selectedUser = signal<(User & { groupIds: number[]; groupMemberships: { groupId: number; name: string; isAdmin: boolean }[]; adminGroupNames: string[]; channelIds: number[]; channelMemberships: { channelId: number; name: string; groupName: string }[]; groupBanned?: boolean }) | null>(null);
-  promotionGroupId: number | null = null;
 
   auditTypes = computed(() => [...new Set(this.logs().map((log) => log.action))]);
   get filteredLogs(): AuditLog[] {
@@ -349,6 +348,7 @@ export class SuperAdminPage {
     this.api.getBannedEmails(userId).subscribe({ next: (emails) => this.bannedEmails.set(emails), error: (error) => this.message.set(error?.error?.message || 'Failed to load banned emails.') });
     this.api.getAuditLogs(userId).subscribe({ next: (logs) => this.logs.set(logs), error: (error) => this.message.set(error?.error?.message || 'Failed to load audit logs.') });
     this.api.getGroupDeletionRequests(userId).subscribe({ next: (requests) => this.groupDeletionRequests.set(requests), error: (error) => this.message.set(error?.error?.message || 'Failed to load group deletion requests.') });
+    this.api.getUserDeletionRequests(userId).subscribe({ next: (requests) => this.deletionRequests.set(requests), error: (error) => this.message.set(error?.error?.message || 'Failed to load account deletion requests.') });
     this.api.getUserReports(userId).subscribe({ next: (reports) => this.userReports.set(reports), error: (error) => this.message.set(error?.error?.message || 'Failed to load user reports.') });
   }
 
@@ -372,41 +372,45 @@ export class SuperAdminPage {
     if (!userId) return;
     this.reasonValue = '';
     this.reasonError = '';
-    this.reasonDialog.set(requestId);
+    this.reasonDialog.set({ id: requestId, type: 'group' });
+  }
+
+  approveDeletion(requestId: number): void {
+    const storedUser = localStorage.getItem('currentUser');
+    const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
+    if (!userId) return;
+    this.api.approveUserDeletion(requestId, userId).subscribe({ next: (response) => { this.message.set(response.message); this.deletionRequests.update((requests) => requests.filter((request) => request.id !== requestId)); this.ngOnInit(); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to approve account deletion.'); } });
+  }
+
+  rejectDeletion(requestId: number): void {
+    const storedUser = localStorage.getItem('currentUser');
+    const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
+    if (!userId) return;
+    this.reasonValue = '';
+    this.reasonError = '';
+    this.reasonDialog.set({ id: requestId, type: 'account' });
   }
 
   submitReason(): void {
     const storedUser = localStorage.getItem('currentUser');
     const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
-    const requestId = this.reasonDialog();
+    const dialog = this.reasonDialog();
     const reason = this.reasonValue.trim();
-    if (!userId || requestId === null) return;
+    if (!userId || !dialog) return;
     if (!reason) {
       this.reasonError = 'A reason is required.';
       return;
     }
     this.reasonDialog.set(null);
-    this.api.rejectGroupDeletion(requestId, userId, reason).subscribe({ next: (response) => { this.message.set(response.message); this.groupDeletionRequests.update((requests) => requests.filter((request) => request.id !== requestId)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to reject group deletion.'); } });
+    if (dialog.type === 'group') {
+      this.api.rejectGroupDeletion(dialog.id, userId, reason).subscribe({ next: (response) => { this.message.set(response.message); this.groupDeletionRequests.update((requests) => requests.filter((request) => request.id !== dialog.id)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to reject group deletion.'); } });
+    } else {
+      this.api.rejectUserDeletion(dialog.id, userId, reason).subscribe({ next: (response) => { this.message.set(response.message); this.deletionRequests.update((requests) => requests.filter((request) => request.id !== dialog.id)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to reject account deletion.'); } });
+    }
   }
 
   selectUser(user: (User & { groupIds: number[]; groupMemberships: { groupId: number; name: string; isAdmin: boolean }[]; adminGroupNames: string[]; channelIds: number[]; channelMemberships: { channelId: number; name: string; groupName: string }[]; groupBanned?: boolean })): void {
     this.selectedUser.set(user);
-    this.promotionGroupId = null;
-  }
-
-  eligibleGroups(user: { groupMemberships: { groupId: number; name: string; isAdmin: boolean }[] }): { id: number; name: string }[] {
-    return user.groupMemberships.filter((membership) => !membership.isAdmin).map((membership) => ({ id: membership.groupId, name: membership.name }));
-  }
-
-  promoteSelectedUser(): void {
-    const user = this.selectedUser();
-    const storedUser = localStorage.getItem('currentUser');
-    const requesterId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
-    if (!user || !this.promotionGroupId || !requesterId) return;
-    this.api.promoteAdmin(this.promotionGroupId, user.id, requesterId).subscribe({
-      next: (response) => { this.message.set(response.message); this.selectedUser.set(null); this.ngOnInit(); },
-      error: (error) => this.message.set(error?.error?.message || 'Promotion failed.'),
-    });
   }
 
 }
