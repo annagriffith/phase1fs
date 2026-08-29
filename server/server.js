@@ -1299,7 +1299,9 @@ app.post('/api/groups/:groupId/delete-user-requests', (req, res) => {
   const group = loadGroups().find((item) => item.id === groupId);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  if (!Number.isInteger(targetUserId) || !users.some((user) => user.id === targetUserId)) return res.status(404).json({ message: 'Target user not found.' });
+  const targetUser = users.find((user) => user.id === targetUserId);
+  if (!targetUser) return res.status(404).json({ message: 'Target user not found.' });
+  if (targetUser.role === 'superAdmin') return res.status(400).json({ message: 'The Super Admin account cannot be deleted.' });
   if (targetUserId === requester.id) return res.status(400).json({ message: 'You cannot request your own account deletion.' });
   if ((group.adminIds || []).includes(targetUserId) && group.adminIds.length < 2) return res.status(400).json({ message: 'Assign another group admin before requesting this deletion.' });
   const requests = loadRequests();
@@ -1330,6 +1332,7 @@ app.post('/api/admin/delete-user-requests/:requestId/approve', (req, res) => {
   if (!deletionRequest) return res.status(404).json({ message: 'Pending deletion request not found.' });
   const target = users.find((user) => user.id === deletionRequest.targetUserId);
   if (!target) return res.status(404).json({ message: 'Target user not found.' });
+  if (target.role === 'superAdmin') return res.status(400).json({ message: 'The Super Admin account cannot be deleted.' });
   const groups = loadGroups();
   if (groups.some((group) => (group.adminIds || []).length === 1 && group.adminIds[0] === target.id)) return res.status(400).json({ message: 'Assign another admin before deleting this user.' });
   const data = readDataStore();

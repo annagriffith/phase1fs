@@ -3,7 +3,7 @@
 
 **Student Name:** Anna Seby
 **Student Number:** s5395868
-**Workshop:** [LEAVE THIS PLACEHOLDER FOR ME TO ENTER MY REAL WORKSHOP TIME]
+**Workshop:** Friday 2:00 PM
 
 
 ---
@@ -76,7 +76,7 @@ The following requirements are based on the assignment specification and lecture
 | FR10 | Age | Groups have a minimum age that applies to all channels, and users below that age cannot join. |
 | FR11 | Channels | Groups can have zero or more channels, and users can request new channels for admin approval. |
 | FR12 | Requests | Rejected requests must include a reason, and submitted requests cannot be cancelled. |
-| FR13 | Administration | Group admins can request a member ban (reviewed/approved by another Group Admin) and can request permanent account deletion for abusive members (reviewed by the Super Admin); bans are permanent once approved and cannot be undone. Group admins can also report a user to the Super Admin for review. |
+| FR13 | Administration | Group members can submit a ban request against another eligible group member. A Group Admin reviews the request, and the original requester cannot approve their own request. Approved group bans are permanent. Group Admins can request permanent account deletion for abusive members and report users to the Super Admin for review. |
 | FR14 | Audit | The super admin can view and filter audit records. |
 | FR15 | Chat | Group members can access group channels, see users currently in a room, and receive join/leave notifications. |
 | FR16 | Storage | In Phase 1, users, groups, and channels are stored in a server-side JSON file. |
@@ -173,7 +173,7 @@ The application uses the following data structures, all persisted in server/data
 |---|---|---|
 | email | string | Email address blocked from re-registration. |
 
-This list is checked during registration to reject blocked email addresses. It stays empty in the current Phase 1 build since there is no active workflow that adds an email to it.
+This list stores email addresses belonging to accounts permanently deleted by the Super Admin. Registration checks the list and prevents those email addresses from being used to create another account.
 
 ---
 
@@ -246,9 +246,7 @@ The Express backend (server/server.js) exposes a comprehensive REST API for mana
 
 ## Authentication
 
-All endpoints except /api/test, /api/login, and /api/register require authentication via:
-- **Header**: `x-user-id: <userId>` (for requester identification)
-- **localStorage**: currentUser object (for frontend guard checks)
+Most protected endpoints use the `x-user-id` request header for requester identification and permission checks. Public endpoints include `/api/test`, `/api/login`, `/api/register`, and `GET /api/groups`. The Angular frontend stores the authenticated `currentUser` object in localStorage for session persistence and route guards.
 
 ## Endpoints
 
@@ -274,6 +272,7 @@ Successful read, update, and review requests return `200`. Successful creation r
 | Method | Route | Auth | Body | Purpose |
 |---|---|---|---|---|
 | GET | /api/groups | — | — | List all groups (public) |
+| POST | /api/groups | — | — | Returns 405; direct group creation is disabled and groups must be created through an approved request |
 | GET | /api/groups/my/:userId | x-user-id (self) | — | List groups user belongs to |
 | GET | /api/groups/:groupId | x-user-id (admin) | — | Get group details; admin access required |
 | PUT | /api/groups/:groupId | x-user-id (admin) | { name, description, minimumAge, themeColor } | Update group |
