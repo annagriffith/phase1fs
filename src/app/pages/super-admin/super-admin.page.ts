@@ -14,7 +14,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
   template: `
     <app-authenticated-shell>
     <main class="admin-page">
-      <div class="admin-breadcrumb"><span>Better Chat</span><span>/</span><span>Super Admin</span><div class="admin-actions"><a routerLink="/admin/group-requests">👥 Group requests</a><a routerLink="/dashboard">← Back to dashboard</a></div></div>
+      <div class="admin-breadcrumb"><span>Better Chat</span><span>/</span><span>Super Admin</span><div class="admin-actions"><a routerLink="/admin/group-requests">Group requests</a><a routerLink="/dashboard">Back to dashboard</a></div></div>
       <div class="admin-heading"><h1>Super Admin</h1><p>Monitor system activity and manage users, groups, and requests.</p></div>
       <p *ngIf="message()" class="message">{{ message() }}</p>
       <div *ngIf="reasonDialog()" class="reason-modal" role="dialog" aria-modal="true" aria-labelledby="reason-title">
@@ -29,19 +29,37 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
         </div>
       </div>
       <section class="summary-grid">
-        <article><div class="summary-icon orange">▣</div><div><strong>{{ groupDeletionRequests().length }}</strong><b>Group deletions</b><span>Pending deletion requests</span></div></article>
-        <article><div class="summary-icon purple">▤</div><div><strong>{{ deletionRequests().length }}</strong><b>System requests</b><span>User removal requests</span></div></article>
-        <article><div class="summary-icon green">♟</div><div><strong>{{ users().length }}</strong><b>Users</b><span>Registered in system</span></div></article>
-        <article><div class="summary-icon blue">♢</div><div><strong>{{ logs().length }}</strong><b>Audit events</b><span>Recent system activities</span></div></article>
+        <article><div class="summary-icon orange">G</div><div><strong>{{ groupDeletionRequests().length }}</strong><b>Group deletions</b><span>Pending deletion requests</span></div></article>
+        <article><div class="summary-icon purple">S</div><div><strong>{{ deletionRequests().length }}</strong><b>System requests</b><span>User removal requests</span></div></article>
+        <article><div class="summary-icon red">R</div><div><strong>{{ userReports().length }}</strong><b>User reports</b><span>Pending user reports</span></div></article>
+        <article><div class="summary-icon green">U</div><div><strong>{{ users().length }}</strong><b>Users</b><span>Registered in system</span></div></article>
+        <article><div class="summary-icon blue">A</div><div><strong>{{ logs().length }}</strong><b>Audit events</b><span>Recent system activities</span></div></article>
       </section>
       <details class="panel admin-panel">
         <summary class="panel-heading"><div><h2>Users</h2><p>View and manage all system users.</p></div></summary>
-        <div class="user-row heading"><span>User</span><span>Role / status</span><span>Groups</span><span>Channels</span></div>
-        <div *ngFor="let user of users()" class="user-row"><span class="user-cell"><i>{{ user.firstName.charAt(0).toUpperCase() }}</i><span><b>{{ user.firstName }} {{ user.lastName }}</b><small>{{ user.email }}</small></span></span><span><em [class]="'role-' + user.role">{{ user.role }}</em><small>{{ user.banned ? 'System banned' : (user.groupBanned ? 'Banned from a group' : 'Active') }}</small></span><span>{{ user.groupIds.join(', ') || 'None' }}</span><span>{{ user.channelIds.join(', ') || 'None' }}</span></div>
+        <div class="user-row heading"><span>User</span><span>System Role</span><span>Group Admin Of</span><span>Groups</span><span>Status</span><span>Actions</span></div>
+        <div *ngFor="let user of users()" class="user-row"><span class="user-cell"><i>{{ user.firstName.charAt(0).toUpperCase() }}</i><span><b>{{ user.firstName }} {{ user.lastName }}</b><small>{{ user.email }}</small></span></span><span><em [class]="'role-' + user.role">{{ user.role }}</em></span><span>{{ user.adminGroupNames.join(', ') || 'None' }}</span><span>{{ user.groupIds.length || 0 }}</span><span><em [class]="user.banned || user.groupBanned ? 'status-banned' : 'status-active'">{{ user.banned ? 'System banned' : (user.groupBanned ? 'Group banned' : 'Active') }}</em></span><button type="button" class="view-button" (click)="selectUser(user)">View</button></div>
         <h3>Permanently blocked emails</h3>
         <p *ngIf="bannedEmails().length === 0" class="blocked-email">None</p>
         <p *ngFor="let email of bannedEmails()" class="blocked-email">{{ email }}</p>
       </details>
+      <div *ngIf="selectedUser()" class="user-modal" role="dialog" aria-modal="true" aria-labelledby="user-detail-title">
+        <div class="user-dialog">
+          <button type="button" class="close-button" (click)="selectedUser.set(null)" aria-label="Close user details">×</button>
+          <h2 id="user-detail-title">{{ selectedUser()!.firstName }} {{ selectedUser()!.lastName }}</h2>
+          <p>{{ selectedUser()!.email }} · Age {{ selectedUser()!.age }}</p>
+          <p><strong>System role:</strong> {{ selectedUser()!.role }}</p>
+          <h3>Group memberships</h3>
+          <p *ngIf="selectedUser()!.groupMemberships.length === 0">No group memberships yet.</p>
+          <ul><li *ngFor="let membership of selectedUser()!.groupMemberships">{{ membership.name }} <em>{{ membership.isAdmin ? 'Group Admin' : 'Member' }}</em></li></ul>
+          <h3>Channel access</h3>
+          <p *ngIf="selectedUser()!.channelMemberships.length === 0">No channel access yet.</p>
+          <ul><li *ngFor="let channel of selectedUser()!.channelMemberships">{{ channel.name }} <small>({{ channel.groupName }})</small></li></ul>
+          <h3>Group Admin actions</h3>
+          <p *ngIf="eligibleGroups(selectedUser()!).length === 0">No eligible groups.</p>
+          <div *ngIf="eligibleGroups(selectedUser()!).length > 0" class="promotion-row"><select [(ngModel)]="promotionGroupId"><option [ngValue]="null">Select group...</option><option *ngFor="let group of eligibleGroups(selectedUser()!)" [ngValue]="group.id">{{ group.name }}</option></select><button type="button" (click)="promoteSelectedUser()">Promote to Group Admin</button></div>
+        </div>
+      </div>
       <details class="panel admin-panel" open>
         <summary class="panel-heading"><div><h2>Audit Log</h2><p>Review important system activity and changes.</p></div></summary>
         <div class="audit-toolbar"><label>Filter by type <select [(ngModel)]="auditFilter"><option value="all">All Events</option><option *ngFor="let type of auditTypes()" [value]="type">{{ type }}</option></select></label><input [(ngModel)]="auditSearch" placeholder="Search by user, event or details..." aria-label="Search audit log" /></div>
@@ -49,8 +67,9 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
         <div *ngFor="let log of filteredLogs" class="log-row"><time>{{ log.createdAt | date:'mediumDate' }}<small>{{ log.createdAt | date:'shortTime' }}</small></time><span class="event-cell"><i>●</i><span><strong>{{ log.action }}</strong><small>System activity recorded.</small></span></span><span>user #{{ log.actorUserId }}<small>System user</small></span><span>{{ log.targetType }} #{{ log.targetId }}<small>{{ log.details | json }}</small></span></div>
       </details>
       <div class="deletion-grid">
-        <section class="panel deletion-panel"><h2>Pending System Deletion Requests</h2><p class="panel-subtitle">Review and take action on user removal requests.</p><p *ngIf="deletionRequests().length === 0" class="empty-request">✓<strong>No pending system deletion requests</strong><span>All clear! There are no user removal requests awaiting review.</span></p><div *ngFor="let request of deletionRequests()" class="log-row"><span>User #{{ request.targetUserId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveDeletion(request.id)">Approve permanent deletion</button></div></section>
-        <section class="panel deletion-panel"><h2>Pending Group Deletion Requests</h2><p class="panel-subtitle">Review and take action on group deletion requests.</p><p *ngIf="groupDeletionRequests().length === 0" class="empty-request">✓<strong>No pending group deletion requests</strong><span>All clear! There are no group deletion requests awaiting review.</span></p><div *ngFor="let request of groupDeletionRequests()" class="log-row"><span>Group #{{ request.groupId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveGroupDeletion(request.id)">Approve group deletion</button><button type="button" (click)="rejectGroupDeletion(request.id)">Reject</button></div></section>
+        <section class="panel deletion-panel"><h2>Pending User Reports</h2><p class="panel-subtitle">Review reports submitted by Group Admins.</p><p *ngIf="userReports().length === 0" class="empty-request"><strong>No pending user reports</strong><span>All clear! There are no reports awaiting review.</span></p><div *ngFor="let report of userReports()" class="log-row"><span>Reported: {{ report.reportedUserName }}</span><span>By: {{ report.reportedByName }}</span><span>Group: {{ report.groupName }}</span><span>Reason: {{ report.reason }}<small>{{ report.createdAt | date:'mediumDate' }}</small></span><button type="button" (click)="reviewReport(report.id)">Mark Reviewed</button></div></section>
+        <section class="panel deletion-panel"><h2>Pending System Deletion Requests</h2><p class="panel-subtitle">Review and take action on user removal requests.</p><p *ngIf="deletionRequests().length === 0" class="empty-request"><strong>No pending system deletion requests</strong><span>All clear! There are no user removal requests awaiting review.</span></p><div *ngFor="let request of deletionRequests()" class="log-row"><span>User #{{ request.targetUserId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveDeletion(request.id)">Approve permanent deletion</button></div></section>
+        <section class="panel deletion-panel"><h2>Pending Group Deletion Requests</h2><p class="panel-subtitle">Review and take action on group deletion requests.</p><p *ngIf="groupDeletionRequests().length === 0" class="empty-request"><strong>No pending group deletion requests</strong><span>All clear! There are no group deletion requests awaiting review.</span></p><div *ngFor="let request of groupDeletionRequests()" class="log-row"><span>Group #{{ request.groupId }}</span><span>Requested by User #{{ request.requesterId }}</span><button type="button" (click)="approveGroupDeletion(request.id)">Approve group deletion</button><button type="button" (click)="rejectGroupDeletion(request.id)">Reject</button></div></section>
       </div>
     </main>
     </app-authenticated-shell>
@@ -71,27 +90,6 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
     .admin-heading { max-width:var(--max-content-width); margin:0 auto 16px; }
     .admin-heading h1 { margin:0 0 4px; padding:0; }
     .admin-heading p, .panel-heading p { margin:0; color:var(--grey); font-size:12px; }
-
-    header {
-      height: var(--header-height);
-      background: var(--bg-white);
-      border-bottom: 1px solid var(--grey-lighter);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 var(--content-padding);
-    }
-
-    header a {
-      color: var(--dark);
-      text-decoration: none;
-      font-weight: 500;
-      font-size: 14px;
-    }
-
-    header a:hover {
-      color: var(--primary-orange);
-    }
 
     h1 {
       max-width: var(--max-content-width);
@@ -184,7 +182,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       font-size: 13px;
     }
 
-    .user-row { grid-template-columns: 1.6fr 1.1fr .7fr .7fr; align-items:center; }
+    .user-row { grid-template-columns: 1.5fr 1fr 1.5fr .6fr .8fr; align-items:center; }
     .user-cell { display:flex; align-items:center; gap:10px; }
     .user-cell i { width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center; border-radius:50%; background:#4F46E5; color:#fff; font-style:normal; font-weight:700; }
     .user-cell b, .user-row > span:not(.user-cell) b { display:block; }
@@ -192,11 +190,25 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
     .user-row em { display:inline-block; padding:4px 7px; border-radius:5px; background:#E8EEF8; color:#44546A; font-size:11px; font-style:normal; font-weight:700; }
     .user-row em.role-superAdmin { background:#F0EEFF; color:#6D3DCE; }
     .user-row em.role-groupAdmin { background:#EAF1FF; color:#2563EB; }
+    .user-row em.status-active { background:#E4F7EC; color:#15803D; }
+    .user-row em.status-banned { background:#FEE2E2; color:#B91C1C; }
     .log-row { grid-template-columns:1fr 1.5fr 1fr 1.2fr; align-items:center; color:var(--charcoal); }
     .log-row time, .log-row > span { display:flex; flex-direction:column; gap:3px; }
     .log-row small { font-size:11px; }
     .event-cell { flex-direction:row !important; align-items:center; gap:10px !important; }
     .event-cell i { width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; border-radius:7px; background:#F0EEFF; color:#6D3DCE; font-style:normal; }
+    .view-button { height:32px; margin:0; padding:6px 10px; background:transparent; border:1px solid var(--grey-lighter); color:var(--dark); }
+    .view-button:hover { background:var(--orange-soft); color:var(--primary-orange); }
+    .user-modal { position:fixed; inset:0; z-index:300; display:flex; align-items:center; justify-content:center; padding:1rem; background:rgba(23,32,42,.35); }
+    .user-dialog { position:relative; width:min(100%, 520px); max-height:90vh; overflow:auto; padding:24px; background:#fff; border-radius:8px; box-shadow:0 16px 40px rgba(23,32,42,.2); }
+    .user-dialog h2 { margin:0 0 4px; }
+    .user-dialog h3 { margin:18px 0 8px; font-size:14px; }
+    .user-dialog p { margin:4px 0; color:var(--grey); font-size:13px; }
+    .user-dialog ul { margin:0; padding-left:18px; color:var(--charcoal); font-size:13px; }
+    .user-dialog li { margin:6px 0; }
+    .close-button { position:absolute; top:12px; right:12px; width:32px; height:32px; margin:0; padding:0; background:transparent; color:var(--grey); font-size:24px; }
+    .promotion-row { display:flex; gap:8px; }
+    .promotion-row select { flex:1; }
     .deletion-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; max-width:var(--max-content-width); margin:0 auto; }
     .deletion-panel { margin:0; min-height:190px; }
     .panel-subtitle { margin:-10px 0 12px; color:var(--grey); font-size:11px; }
@@ -297,21 +309,26 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       .deletion-grid { grid-template-columns:1fr; margin:0 16px; }
 
       .summary-grid article { align-items:flex-start; }
+      .user-row { grid-template-columns:1fr; }
+      .promotion-row { flex-direction:column; }
     }
   `],
 })
 export class SuperAdminPage {
-  users = signal<(User & { groupIds: number[]; channelIds: number[]; groupBanned?: boolean })[]>([]);
+  users = signal<(User & { groupIds: number[]; groupMemberships: { groupId: number; name: string; isAdmin: boolean }[]; adminGroupNames: string[]; channelIds: number[]; channelMemberships: { channelId: number; name: string; groupName: string }[]; groupBanned?: boolean })[]>([]);
   bannedEmails = signal<string[]>([]);
   logs = signal<AuditLog[]>([]);
   deletionRequests = signal<import('../../models/request').AppRequest[]>([]);
   groupDeletionRequests = signal<import('../../models/request').AppRequest[]>([]);
+  userReports = signal<(import('../../models/request').AppRequest & { reportedUserName?: string; reportedByName?: string; groupName?: string })[]>([]);
   auditFilter = 'all';
   auditSearch = '';
   message = signal('');
   reasonDialog = signal<number | null>(null);
   reasonValue = '';
   reasonError = '';
+  selectedUser = signal<(User & { groupIds: number[]; groupMemberships: { groupId: number; name: string; isAdmin: boolean }[]; adminGroupNames: string[]; channelIds: number[]; channelMemberships: { channelId: number; name: string; groupName: string }[]; groupBanned?: boolean }) | null>(null);
+  promotionGroupId: number | null = null;
 
   auditTypes = computed(() => [...new Set(this.logs().map((log) => log.action))]);
   get filteredLogs(): AuditLog[] {
@@ -334,6 +351,14 @@ export class SuperAdminPage {
     this.api.getAuditLogs(userId).subscribe({ next: (logs) => this.logs.set(logs), error: (error) => this.message.set(error?.error?.message || 'Failed to load audit logs.') });
     this.api.getUserDeletionRequests(userId).subscribe({ next: (requests) => this.deletionRequests.set(requests), error: (error) => this.message.set(error?.error?.message || 'Failed to load deletion requests.') });
     this.api.getGroupDeletionRequests(userId).subscribe({ next: (requests) => this.groupDeletionRequests.set(requests), error: (error) => this.message.set(error?.error?.message || 'Failed to load group deletion requests.') });
+    this.api.getUserReports(userId).subscribe({ next: (reports) => this.userReports.set(reports), error: (error) => this.message.set(error?.error?.message || 'Failed to load user reports.') });
+  }
+
+  reviewReport(requestId: number): void {
+    const storedUser = localStorage.getItem('currentUser');
+    const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
+    if (!userId) return;
+    this.api.reviewUserReport(requestId, userId).subscribe({ next: (response) => { this.message.set(response.message); this.userReports.update((reports) => reports.filter((report) => report.id !== requestId)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to review report.'); } });
   }
 
   approveDeletion(requestId: number): void {
@@ -371,6 +396,26 @@ export class SuperAdminPage {
     }
     this.reasonDialog.set(null);
     this.api.rejectGroupDeletion(requestId, userId, reason).subscribe({ next: (response) => { this.message.set(response.message); this.groupDeletionRequests.update((requests) => requests.filter((request) => request.id !== requestId)); }, error: (error) => { this.message.set(error?.error?.message || 'Failed to reject group deletion.'); } });
+  }
+
+  selectUser(user: (User & { groupIds: number[]; groupMemberships: { groupId: number; name: string; isAdmin: boolean }[]; adminGroupNames: string[]; channelIds: number[]; channelMemberships: { channelId: number; name: string; groupName: string }[]; groupBanned?: boolean })): void {
+    this.selectedUser.set(user);
+    this.promotionGroupId = null;
+  }
+
+  eligibleGroups(user: { groupMemberships: { groupId: number; name: string; isAdmin: boolean }[] }): { id: number; name: string }[] {
+    return user.groupMemberships.filter((membership) => !membership.isAdmin).map((membership) => ({ id: membership.groupId, name: membership.name }));
+  }
+
+  promoteSelectedUser(): void {
+    const user = this.selectedUser();
+    const storedUser = localStorage.getItem('currentUser');
+    const requesterId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;
+    if (!user || !this.promotionGroupId || !requesterId) return;
+    this.api.promoteAdmin(this.promotionGroupId, user.id, requesterId).subscribe({
+      next: (response) => { this.message.set(response.message); this.selectedUser.set(null); this.ngOnInit(); },
+      error: (error) => this.message.set(error?.error?.message || 'Promotion failed.'),
+    });
   }
 
 }

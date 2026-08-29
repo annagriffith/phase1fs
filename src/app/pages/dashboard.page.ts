@@ -16,13 +16,13 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
   template: `
     <app-authenticated-shell>
             <div class="page-header">
-              <h1>Welcome back, {{ loggedInUser()?.firstName || 'User' }}! <span aria-hidden="true">👋</span></h1>
+              <h1>Welcome back, {{ loggedInUser()?.firstName || 'User' }}!</h1>
               <p class="page-subtitle">Manage your groups, chats, requests, and settings.</p>
             </div>
 
-            <div class="dashboard-grid">
+            <div *ngIf="loggedInUser()?.role !== 'superAdmin'" class="dashboard-grid">
               <a class="stat-card" routerLink="/groups">
-                <div class="stat-icon stat-icon-orange" aria-hidden="true">👥</div>
+                <div class="stat-icon stat-icon-orange" aria-hidden="true">G</div>
                 <div><div class="stat-number">{{ myGroups().length }}</div><div class="stat-label">My Groups</div><small>Groups you are a member of</small></div>
               </a>
               <a class="stat-card" routerLink="/requests">
@@ -30,14 +30,14 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
                 <div><div class="stat-number">{{ pendingRequests().length }}</div><div class="stat-label">Pending Requests</div><small>Requests awaiting your action</small></div>
               </a>
               <a class="stat-card" routerLink="/groups">
-                <div class="stat-icon stat-icon-green" aria-hidden="true">👥</div>
+                <div class="stat-icon stat-icon-green" aria-hidden="true">G</div>
                 <div><div class="stat-number">{{ discoverGroups().length }}</div><div class="stat-label">Available Groups</div><small>Groups you can join</small></div>
               </a>
             </div>
 
             <div *ngIf="message()" class="dashboard-message">{{ message() }}</div>
 
-            <div class="section">
+            <div *ngIf="loggedInUser()?.role !== 'superAdmin'" class="section">
               <h2>Your Groups</h2>
               <div class="group-list">
                 <div *ngIf="myGroups().length === 0" class="empty-state">
@@ -45,7 +45,7 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
                 </div>
                 <div *ngFor="let group of myGroups().slice(0, 3)" class="group-item card">
                   <div class="group-row-main"><div class="group-icon" aria-hidden="true">{{ groupInitial(group.name) }}</div><div><h3>{{ group.name }}</h3><p>{{ group.description }}</p></div></div>
-                  <div class="group-row-footer"><small>♟ {{ group.memberIds.length }} {{ group.memberIds.length === 1 ? 'member' : 'members' }}</small><a class="card-action" routerLink="/groups">Open group <span aria-hidden="true">→</span></a></div>
+                  <div class="group-row-footer"><small>{{ group.memberIds.length }} {{ group.memberIds.length === 1 ? 'member' : 'members' }}</small><a class="card-action" routerLink="/groups">Open group <span aria-hidden="true">→</span></a></div>
                 </div>
               </div>
               <div *ngIf="myGroups().length > 3" class="section-footer">
@@ -53,14 +53,14 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
               </div>
             </div>
 
-            <div class="section">
+            <div *ngIf="loggedInUser()?.role !== 'superAdmin'" class="section">
               <h2>Pending Requests</h2>
               <div *ngIf="pendingRequests().length === 0" class="empty-state">
                 <p>No pending requests</p>
               </div>
               <div *ngIf="pendingRequests().length > 0" class="request-list">
                 <div *ngFor="let request of pendingRequests()" class="request-item card">
-                  <div class="request-icon" aria-hidden="true">♙</div><div class="request-header">
+                  <div class="request-icon" aria-hidden="true">R</div><div class="request-header">
                     <span class="request-title">{{ requestLabel(request) }}</span>
                     <span class="status-badge" [ngClass]="'status-' + request.status">{{ request.status | titlecase }}</span>
                   </div>
@@ -70,10 +70,40 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
               <a class="section-action" routerLink="/requests">View requests</a>
             </div>
 
-            <section class="community-banner">
+            <section *ngIf="loggedInUser()?.role !== 'superAdmin'" class="community-banner">
               <div class="banner-icon" aria-hidden="true">i</div>
               <div><strong>Create a new community</strong><p>Can't find the right group? Submit a request to create a new one.</p></div>
-              <a class="banner-action" routerLink="/request-group">👥 Request New Group</a>
+              <a class="banner-action" routerLink="/request-group">Request New Group</a>
+            </section>
+
+            <section *ngIf="loggedInUser()?.role === 'superAdmin'" class="admin-overview">
+              <h2>Pending Actions</h2>
+              <div class="pending-actions-list">
+                <div class="pending-actions-row">
+                  <span>Group Requests</span>
+                  <span class="pending-actions-count">{{ pendingGroupRequestCount() }}</span>
+                  <a routerLink="/admin/group-requests">Review</a>
+                </div>
+                <div class="pending-actions-row">
+                  <span>User Reports</span>
+                  <span class="pending-actions-count">{{ pendingUserReportCount() }}</span>
+                  <a routerLink="/super-admin">Review</a>
+                </div>
+                <div class="pending-actions-row">
+                  <span>Deletion Requests</span>
+                  <span class="pending-actions-count">{{ pendingDeletionRequestCount() }}</span>
+                  <a routerLink="/super-admin">Review</a>
+                </div>
+              </div>
+            </section>
+
+            <section *ngIf="loggedInUser()?.role === 'superAdmin'" class="admin-overview">
+              <h2>System overview</h2>
+              <div class="admin-overview-grid">
+                <a routerLink="/super-admin"><strong>Users</strong><span>Manage system users and roles</span></a>
+                <a routerLink="/admin/group-requests"><strong>Group requests</strong><span>Review pending group requests</span></a>
+                <a routerLink="/super-admin"><strong>Audit log</strong><span>Review recent system activity</span></a>
+              </div>
             </section>
     </app-authenticated-shell>
   `,
@@ -155,6 +185,20 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
       .banner-icon { width: 40px; height: 40px; flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; background: #4F46E5; color: #fff; font-weight: 700; font-size: 20px; }
       .banner-action { display: inline-flex; align-items: center; padding: 11px 14px; border-radius: var(--radius-md); background: #4F46E5; color: #fff; text-decoration: none; font-size: 13px; font-weight: 700; white-space: nowrap; }
       .banner-action:hover { background: #4338CA; }
+
+      .admin-overview { margin-top: 24px; }
+      .admin-overview h2 { margin-bottom: 14px; }
+      .admin-overview-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+      .admin-overview-grid a { display: flex; flex-direction: column; gap: 5px; padding: 16px; border: 1px solid var(--grey-lighter); border-radius: var(--radius-lg); background: var(--bg-white); color: var(--dark); text-decoration: none; }
+      .admin-overview-grid a:hover { border-color: var(--primary-orange); }
+      .admin-overview-grid span { color: var(--grey); font-size: 12px; }
+
+      .pending-actions-list { display: flex; flex-direction: column; gap: 8px; }
+      .pending-actions-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--grey-lighter); border-radius: var(--radius-lg); background: var(--bg-white); }
+      .pending-actions-row span:first-child { flex: 1; font-weight: 600; }
+      .pending-actions-count { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--orange-soft); color: var(--primary-orange); font-weight: 700; font-size: 13px; }
+      .pending-actions-row a { color: var(--primary-orange); text-decoration: none; font-weight: 600; font-size: 13px; }
+      .pending-actions-row a:hover { text-decoration: underline; }
 
       .stat-number {
         font-size: 32px;
@@ -313,6 +357,8 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
 
         .community-banner { align-items: flex-start; flex-wrap: wrap; }
         .banner-action { width: 100%; justify-content: center; }
+        .admin-overview-grid { grid-template-columns: 1fr; }
+        .pending-actions-row { flex-wrap: wrap; }
       }
     `,
   ],
@@ -324,6 +370,9 @@ export class DashboardPage implements OnInit {
   loggedInUser = signal<Omit<User, 'password'> | null>(null);
   activeView: DashboardView = 'discover';
   message = signal('');
+  pendingGroupRequestCount = signal(0);
+  pendingUserReportCount = signal(0);
+  pendingDeletionRequestCount = signal(0);
 
   pendingRequests = computed(() => this.myRequests().filter((request) => request.status === 'pending'));
 
@@ -354,6 +403,17 @@ export class DashboardPage implements OnInit {
     this.loadDiscover();
     this.loadMyGroups();
     this.loadMyRequests();
+
+    if (this.loggedInUser()?.role === 'superAdmin') {
+      this.loadPendingActionCounts();
+    }
+  }
+
+  loadPendingActionCounts(): void {
+    const requesterId = this.loggedInUser()!.id;
+    this.api.getAdminGroupRequests(requesterId).subscribe({ next: (requests) => this.pendingGroupRequestCount.set(requests.length) });
+    this.api.getUserReports(requesterId).subscribe({ next: (reports) => this.pendingUserReportCount.set(reports.length) });
+    this.api.getGroupDeletionRequests(requesterId).subscribe({ next: (requests) => this.pendingDeletionRequestCount.set(requests.length) });
   }
 
   loadDiscover(): void {
@@ -428,7 +488,6 @@ export class DashboardPage implements OnInit {
   getUserRoleLabel(): string {
     const role = this.loggedInUser()?.role;
     if (role === 'superAdmin') return 'Super Admin';
-    if (role === 'groupAdmin') return 'Group Admin';
     return 'Member';
   }
 

@@ -1,0 +1,170 @@
+import { CommonModule } from '@angular/common';
+import { Component, OnInit, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { Group } from '../../models/group';
+import { Channel } from '../../models/channel';
+import { ApiService } from '../../services/api.service';
+import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
+
+type GroupOverview = Group & { channels: Channel[]; isGroupAdmin: boolean };
+
+@Component({
+  selector: 'app-group-overview-page',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink, AuthenticatedShellComponent],
+  template: `
+    <app-authenticated-shell>
+      <a routerLink="/groups" class="back-link">&larr; Back to Groups</a>
+
+      <p *ngIf="message()" class="alert alert-error">{{ message() }}</p>
+
+      <div *ngIf="group() as g" class="overview-card card" [style.borderTopColor]="g.themeColor || 'var(--primary-orange)'">
+        <div class="overview-header">
+          <div class="group-icon" [style.backgroundColor]="g.themeColor || 'var(--primary-orange)'">{{ groupInitial(g.name) }}</div>
+          <div>
+            <h1>{{ g.name }}</h1>
+            <p>{{ g.description }}</p>
+          </div>
+        </div>
+
+        <div class="overview-meta">
+          <span><strong aria-hidden="true">●</strong> {{ g.memberIds.length }} Members</span>
+          <span><strong aria-hidden="true">◉</strong> {{ g.minimumAge }} Minimum Age</span>
+          <span class="badge" [class.badge-admin]="g.isGroupAdmin">{{ g.isGroupAdmin ? 'Group Admin' : 'Member' }}</span>
+        </div>
+
+        <div class="overview-actions">
+          <a *ngIf="g.isGroupAdmin" class="btn-secondary" [routerLink]="['/group-admin', g.id]">Manage Group</a>
+          <button *ngIf="g.isGroupAdmin" type="button" class="btn-primary" (click)="openChannelModal()">Create Channel</button>
+          <button *ngIf="!g.isGroupAdmin" type="button" class="btn-secondary" (click)="openChannelModal()">Propose Channel</button>
+        </div>
+
+        <section class="channels-section">
+          <h2>Channels</h2>
+          <p *ngIf="g.channels.length === 0" class="muted-line">No channels yet.</p>
+          <div *ngFor="let channel of g.channels" class="channel-row">
+            <span>{{ channel.name }}</span>
+            <a class="btn-secondary" [routerLink]="['/chat-room', g.id, channel.id]">Open</a>
+          </div>
+        </section>
+      </div>
+
+      <div *ngIf="channelModalOpen()" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="channel-modal-title">
+        <div class="proposal-dialog">
+          <h2 id="channel-modal-title">{{ group()?.isGroupAdmin ? 'Create Channel' : 'Propose Channel' }}</h2>
+          <label for="channel-name">Channel name</label>
+          <input id="channel-name" [(ngModel)]="proposalName" />
+          <label for="channel-description">Description</label>
+          <textarea id="channel-description" [(ngModel)]="proposalDescription"></textarea>
+          <p *ngIf="proposalError()" class="alert alert-error">{{ proposalError() }}</p>
+          <div class="proposal-actions">
+            <button type="button" class="btn-secondary" (click)="cancelChannelModal()">Cancel</button>
+            <button type="button" class="btn-primary" (click)="submitChannel()">{{ group()?.isGroupAdmin ? 'Create' : 'Propose' }}</button>
+          </div>
+        </div>
+      </div>
+    </app-authenticated-shell>
+  `,
+  styles: [
+    `
+      .back-link { display: inline-block; margin-bottom: 16px; color: var(--primary-orange); text-decoration: none; font-size: 13px; }
+      .overview-card { padding: 20px; border: 1px solid var(--grey-lighter); border-top: 4px solid var(--primary-orange); border-radius: var(--radius-lg); background: var(--bg-white); }
+      .overview-header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+      .overview-header h1 { margin: 0 0 4px; font-size: 22px; }
+      .overview-header p { margin: 0; color: var(--grey); font-size: 13px; }
+      .group-icon { width: 52px; height: 52px; flex: 0 0 52px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; color: #fff; font-size: 20px; font-weight: 700; }
+      .overview-meta { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 16px; font-size: 13px; color: var(--grey); }
+      .badge { padding: 4px 10px; border-radius: 12px; background: var(--bg-light); color: var(--grey); font-size: 12px; font-weight: 600; }
+      .badge-admin { background: var(--orange-soft); color: var(--primary-orange); }
+      .overview-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+      .channels-section h2 { margin: 0 0 10px; font-size: 16px; }
+      .channel-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--grey-lighter); }
+      .muted-line { color: var(--grey); font-size: 13px; }
+      .proposal-modal { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; z-index: 50; }
+      .proposal-dialog { width: min(420px, 92vw); background: var(--bg-white); border-radius: var(--radius-lg); padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+      .proposal-dialog label { font-size: 13px; font-weight: 600; }
+      .proposal-dialog input, .proposal-dialog textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--grey-lighter); border-radius: var(--radius-md); }
+      .proposal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+    `,
+  ],
+})
+export class GroupOverviewPage implements OnInit {
+  groupId = 0;
+  currentUserId: number | null = null;
+  group = signal<GroupOverview | null>(null);
+  message = signal('');
+  channelModalOpen = signal(false);
+  proposalName = '';
+  proposalDescription = '';
+  proposalError = signal('');
+
+  constructor(
+    private readonly api: ApiService,
+    private readonly route: ActivatedRoute
+  ) {}
+
+  ngOnInit(): void {
+    const groupId = Number(this.route.snapshot.paramMap.get('groupId'));
+    this.groupId = Number.isInteger(groupId) ? groupId : 0;
+
+    const storedUser = localStorage.getItem('currentUser');
+    this.currentUserId = storedUser ? Number((JSON.parse(storedUser) as { id: number }).id) : null;
+
+    if (!this.currentUserId) {
+      this.message.set('Unable to identify the current user.');
+      return;
+    }
+
+    this.load();
+  }
+
+  load(): void {
+    if (!this.currentUserId) return;
+    this.api.getGroupDetails(this.groupId, this.currentUserId).subscribe({
+      next: (details) => {
+        this.group.set(details as GroupOverview);
+      },
+      error: (error) => {
+        this.message.set(error?.error?.message || 'Failed to load group.');
+      },
+    });
+  }
+
+  groupInitial(name: string): string {
+    return name.trim().charAt(0).toUpperCase() || 'G';
+  }
+
+  openChannelModal(): void {
+    this.proposalName = '';
+    this.proposalDescription = '';
+    this.proposalError.set('');
+    this.channelModalOpen.set(true);
+  }
+
+  cancelChannelModal(): void {
+    this.channelModalOpen.set(false);
+  }
+
+  submitChannel(): void {
+    const currentGroup = this.group();
+    if (!this.currentUserId || !currentGroup) return;
+    const name = this.proposalName.trim();
+    if (!name) {
+      this.proposalError.set('Channel name is required.');
+      return;
+    }
+
+    if (currentGroup.isGroupAdmin) {
+      this.api.createChannelDirect(this.groupId, this.currentUserId, { name, description: this.proposalDescription.trim() }).subscribe({
+        next: () => { this.channelModalOpen.set(false); this.load(); },
+        error: (error) => { this.proposalError.set(error?.error?.message || 'Failed to create channel.'); },
+      });
+    } else {
+      this.api.requestChannel(this.groupId, this.currentUserId, { name, description: this.proposalDescription.trim() }).subscribe({
+        next: () => { this.channelModalOpen.set(false); this.message.set('Channel request submitted.'); },
+        error: (error) => { this.proposalError.set(error?.error?.message || 'Failed to submit channel request.'); },
+      });
+    }
+  }
+}

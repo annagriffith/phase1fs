@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AppRequest } from '../models/request';
@@ -18,9 +18,9 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 
       <section class="card">
         <button (click)="loadRequests()">Refresh Pending Requests</button>
-        <p *ngIf="feedback">{{ feedback }}</p>
+        <p *ngIf="feedback()">{{ feedback() }}</p>
 
-        <div *ngFor="let request of requests" class="request-card">
+        <div *ngFor="let request of requests()" class="request-card">
           <h3>{{ request.proposedName }}</h3>
           <p>Description: {{ request.description }}</p>
           <p>Minimum Age: {{ request.minimumAge }}</p>
@@ -71,9 +71,9 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 })
 export class AdminGroupRequestsPage implements OnInit {
   requesterId: number | null = null;
-  requests: AppRequest[] = [];
+  requests = signal<AppRequest[]>([]);
   rejectionReasons: Record<number, string> = {};
-  feedback = '';
+  feedback = signal('');
 
   constructor(
     private readonly api: ApiService
@@ -92,12 +92,12 @@ export class AdminGroupRequestsPage implements OnInit {
 
     this.api.getAdminGroupRequests(this.requesterId).subscribe({
       next: (requests) => {
-        this.requests = requests;
-        this.feedback = '';
+        this.requests.set(requests);
+        this.feedback.set('');
       },
       error: (error) => {
-        this.requests = [];
-        this.feedback = error?.error?.message || 'Failed to load pending requests.';
+        this.requests.set([]);
+        this.feedback.set(error?.error?.message || 'Failed to load pending requests.');
       },
     });
   }
@@ -109,11 +109,11 @@ export class AdminGroupRequestsPage implements OnInit {
 
     this.api.approveGroupRequest(requestId, this.requesterId).subscribe({
       next: (response) => {
-        this.feedback = response.message;
+        this.feedback.set(response.message);
         this.loadRequests();
       },
       error: (error) => {
-        this.feedback = error?.error?.message || 'Approve failed.';
+        this.feedback.set(error?.error?.message || 'Approve failed.');
       },
     });
   }
@@ -126,11 +126,11 @@ export class AdminGroupRequestsPage implements OnInit {
     const reason = this.rejectionReasons[requestId] || '';
     this.api.rejectGroupRequest(requestId, this.requesterId, reason).subscribe({
       next: (response) => {
-        this.feedback = response.message;
+        this.feedback.set(response.message);
         this.loadRequests();
       },
       error: (error) => {
-        this.feedback = error?.error?.message || 'Reject failed.';
+        this.feedback.set(error?.error?.message || 'Reject failed.');
       },
     });
   }

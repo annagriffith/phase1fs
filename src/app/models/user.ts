@@ -5,6 +5,6 @@ export interface User {
   firstName: string;
   lastName: string;
   age: number;
-  role: 'user' | 'groupAdmin' | 'superAdmin';
+  role: 'user' | 'superAdmin';
   banned: boolean;
 }

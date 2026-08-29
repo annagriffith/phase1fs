@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiService } from '../services/api.service';
@@ -14,7 +14,7 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
         <section class="request-content">
           <div class="request-card">
             <header class="request-card-header">
-              <div class="request-heading-icon" aria-hidden="true">👥</div>
+              <div class="request-heading-icon" aria-hidden="true">G</div>
               <div>
                 <h1>Request New Group</h1>
                 <p>Submit this request for Super Admin review.</p>
@@ -43,9 +43,11 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 
                 <div class="form-row">
                   <label for="theme-colour">Theme Colour <span class="required">*</span></label>
-                  <small>Enter a hex colour code to represent your group.</small>
-                  <div class="colour-input"><span [style.backgroundColor]="themeColor" aria-hidden="true"></span><input id="theme-colour" [(ngModel)]="themeColor" name="themeColor" placeholder="#2563eb" required /></div>
-                  <small>Example: #2563eb</small>
+                  <small>Pick a colour to represent your group.</small>
+                  <div class="colour-input">
+                    <input id="theme-colour" type="color" [(ngModel)]="themeColor" name="themeColor" required />
+                    <span class="colour-value">{{ themeColor }}</span>
+                  </div>
                 </div>
 
                 <div class="form-row">
@@ -54,10 +56,10 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
                   <textarea id="request-message" [(ngModel)]="message" name="message" placeholder="Enter additional message here"></textarea>
                 </div>
 
-                <p *ngIf="feedback" class="feedback">{{ feedback }}</p>
+                <p *ngIf="feedback()" class="feedback">{{ feedback() }}</p>
                 <footer class="form-actions">
                   <button type="button" class="btn-back" (click)="back()">← <span>Back</span></button>
-                  <button type="submit" class="btn-submit">👥 <span>Submit Group Request</span></button>
+                  <button type="submit" class="btn-submit"><span>Submit Group Request</span></button>
                 </footer>
               </form>
 
@@ -83,10 +85,9 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
       .form-row textarea { min-height: 88px; }
       .required { color: var(--danger); }
       .optional { color: var(--grey); font-weight: 400; }
-      .colour-input { display: flex; align-items: center; gap: 10px; padding: 3px 10px 3px 7px; border: 1px solid var(--grey-lighter); border-radius: var(--radius-md); background: var(--bg-white); }
-      .colour-input span { width: 18px; height: 18px; flex: 0 0 18px; border-radius: 3px; background: var(--primary-orange); }
-      .colour-input input { border: 0; padding-left: 0; box-shadow: none; }
-      .colour-input input:focus { box-shadow: none; }
+      .colour-input { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--grey-lighter); border-radius: var(--radius-md); background: var(--bg-white); }
+      .colour-input input[type="color"] { width: 40px; height: 32px; padding: 0; border: 0; box-shadow: none; cursor: pointer; }
+      .colour-value { font-size: 12px; color: var(--grey); }
       .feedback { padding: 10px 12px; border-radius: var(--radius-md); background: var(--success-light); color: #065F46; font-size: 13px; }
       .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--grey-lighter); }
       .form-actions button { height: 42px; margin: 0; }
@@ -257,7 +258,7 @@ export class RequestGroupPage implements OnInit {
   minimumAge = 18;
   themeColor = '#2563eb';
   message = '';
-  feedback = '';
+  feedback = signal('');
 
   constructor(
     private readonly api: ApiService,
@@ -283,7 +284,7 @@ export class RequestGroupPage implements OnInit {
 
   submit(): void {
     if (!this.requesterId) {
-      this.feedback = 'Please log in before submitting a group request.';
+      this.feedback.set('Please log in before submitting a group request.');
       return;
     }
 
@@ -297,7 +298,7 @@ export class RequestGroupPage implements OnInit {
       })
       .subscribe({
         next: () => {
-          this.feedback = 'Group request submitted.';
+          this.feedback.set('Group request submitted.');
           this.proposedName = '';
           this.description = '';
           this.minimumAge = 18;
@@ -306,7 +307,7 @@ export class RequestGroupPage implements OnInit {
           void this.router.navigate(['/dashboard']);
         },
         error: (error) => {
-          this.feedback = error?.error?.message || 'Failed to submit group request.';
+          this.feedback.set(error?.error?.message || 'Failed to submit group request.');
         },
       });
   }

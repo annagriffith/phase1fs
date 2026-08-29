@@ -37,9 +37,6 @@ export const groupAdminGuard: CanActivateFn = (route) => {
   }
 
   const user = JSON.parse(storedUser) as { id: number; role?: string };
-  if (user.role === 'superAdmin') {
-    return true;
-  }
 
   return api.getGroupDetails(groupId, user.id).pipe(
     map((group) => group.adminIds.includes(user.id) ? true : router.parseUrl('/dashboard')),

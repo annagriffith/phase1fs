@@ -1,7 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { Component, ViewEncapsulation } from '@angular/core';
+import { Component, ViewEncapsulation, OnInit, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { User } from './models/user';
+import { ApiService } from './services/api.service';
 
 @Component({
   selector: 'app-authenticated-shell',
@@ -24,12 +27,12 @@ import { User } from './models/user';
         <nav class="sidebar" aria-label="Main navigation">
           <a class="sidebar-brand" routerLink="/dashboard"><span class="sidebar-brand-icon">B</span><span class="sidebar-brand-text">Better Chat</span></a>
           <div class="nav-list">
-            <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" class="nav-link"><span class="nav-icon">📊</span>Dashboard</a>
-            <a routerLink="/groups" routerLinkActive="active" class="nav-link"><span class="nav-icon">👥</span>Groups</a>
-            <a routerLink="/requests" routerLinkActive="active" class="nav-link"><span class="nav-icon">➕</span>Requests</a>
-            <a routerLink="/profile" routerLinkActive="active" class="nav-link"><span class="nav-icon">⚙️</span>Settings</a>
-            <a *ngIf="user?.role === 'superAdmin'" routerLink="/super-admin" routerLinkActive="active" class="nav-link"><span class="nav-icon">👑</span>Super Admin</a>
-            <a href="#" class="nav-link nav-link-logout" (click)="$event.preventDefault(); logout()"><span class="nav-icon">🚪</span>Logout</a>
+            <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" class="nav-link"><span class="nav-icon">D</span>Dashboard</a>
+            <a routerLink="/groups" routerLinkActive="active" class="nav-link"><span class="nav-icon">G</span>Groups</a>
+            <a routerLink="/requests" routerLinkActive="active" class="nav-link"><span class="nav-icon">R</span>Requests</a>
+            <a routerLink="/profile" routerLinkActive="active" class="nav-link"><span class="nav-icon">S</span>Settings</a>
+            <a *ngIf="user?.role === 'superAdmin'" routerLink="/super-admin" routerLinkActive="active" class="nav-link"><span class="nav-icon">A</span>Super Admin<span *ngIf="pendingCount() > 0" class="pending-badge">{{ pendingCount() }}</span></a>
+            <a href="#" class="nav-link nav-link-logout" (click)="$event.preventDefault(); logout()"><span class="nav-icon">L</span>Logout</a>
           </div>
         </nav>
         <section class="content"><div class="main-content"><ng-content /></div></section>
@@ -57,6 +60,7 @@ import { User } from './models/user';
     .nav-link:hover { background: var(--bg-light); color: var(--primary-orange); }
     .nav-link.active { border-left-color: var(--primary-orange); background: var(--orange-soft); color: var(--primary-orange); font-weight: 700; }
     .nav-icon { width: 18px; text-align: center; }
+    .pending-badge { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary-orange); color: #fff; font-size: 11px; font-weight: 700; }
     .nav-link-logout { margin-top: auto; border-top: 1px solid var(--grey-lighter); border-left: 0; border-radius: 0; padding-top: 16px; }
     .app-shell .content { flex: 1; min-width: 0; padding: 28px var(--content-padding); background: var(--bg-light); }
     .main-content { width: min(100%, var(--max-content-width)); margin: 0 auto; }
@@ -73,10 +77,11 @@ import { User } from './models/user';
     }
   `],
 })
-export class AuthenticatedShellComponent {
+export class AuthenticatedShellComponent implements OnInit {
   user: Omit<User, 'password'> | null = null;
+  pendingCount = signal(0);
 
-  constructor(private readonly router: Router) {
+  constructor(private readonly router: Router, private readonly api: ApiService) {
     const storedUser = localStorage.getItem('currentUser');
     if (storedUser) {
       try {
@@ -87,9 +92,20 @@ export class AuthenticatedShellComponent {
     }
   }
 
+  ngOnInit(): void {
+    if (this.user?.role !== 'superAdmin') return;
+    const requesterId = this.user.id;
+    forkJoin({
+      groupRequests: this.api.getAdminGroupRequests(requesterId).pipe(catchError(() => of([]))),
+      userReports: this.api.getUserReports(requesterId).pipe(catchError(() => of([]))),
+      deletionRequests: this.api.getGroupDeletionRequests(requesterId).pipe(catchError(() => of([]))),
+    }).subscribe(({ groupRequests, userReports, deletionRequests }) => {
+      this.pendingCount.set(groupRequests.length + userReports.length + deletionRequests.length);
+    });
+  }
+
   get roleLabel(): string {
     if (this.user?.role === 'superAdmin') return 'Super Admin';
-    if (this.user?.role === 'groupAdmin') return 'Group Admin';
     return 'Member';
   }
 

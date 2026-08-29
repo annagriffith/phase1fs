@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
@@ -47,8 +47,8 @@ import { ApiService } from '../../services/api.service';
 
             <button type="submit" class="btn-register">Create Account</button>
 
-            <div *ngIf="message" [ngClass]="{'alert': true, 'alert-error': message.includes('failed'), 'alert-success': !message.includes('failed')}">
-              {{ message }}
+            <div *ngIf="message()" [ngClass]="{'alert': true, 'alert-error': message().includes('failed'), 'alert-success': !message().includes('failed')}">
+              {{ message() }}
             </div>
           </form>
 
@@ -291,7 +291,7 @@ export class RegisterPage {
   email = '';
   age: number | null = null;
   password = '';
-  message = '';
+  message = signal('');
 
   constructor(
     private readonly api: ApiService,
@@ -299,7 +299,7 @@ export class RegisterPage {
   ) {}
 
   register(): void {
-    this.message = '';
+    this.message.set('');
 
     this.api
       .register({
@@ -311,11 +311,11 @@ export class RegisterPage {
       })
       .subscribe({
         next: () => {
-          this.message = 'Registration successful.';
+          this.message.set('Registration successful.');
           void this.router.navigate(['/login']);
         },
         error: (error) => {
-          this.message = error?.error?.message || 'Registration failed.';
+          this.message.set(error?.error?.message || 'Registration failed.');
         },
       });
   }

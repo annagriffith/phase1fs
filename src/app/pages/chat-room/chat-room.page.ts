@@ -233,7 +233,7 @@ export class ChatRoomPage implements OnInit {
   groupName = signal('Loading group...');
   channelName = signal('Loading channel...');
   themeColor = signal('#F97316');
-  users = signal<{ firstName: string; isGroupAdmin: boolean }[]>([]);
+  users = signal<{ id: number; firstName: string; isGroupAdmin: boolean }[]>([]);
   messages = signal<{ author: string; text: string; isAdmin: boolean }[]>([]);
   draftMessage = '';
 
@@ -264,8 +264,9 @@ export class ChatRoomPage implements OnInit {
     const text = this.draftMessage.trim();
     const storedUser = localStorage.getItem('currentUser');
     if (!text || !storedUser) return;
-    const user = JSON.parse(storedUser) as { firstName: string; role?: string };
-    this.messages.update((messages) => [...messages, { author: user.firstName, text, isAdmin: user.role === 'groupAdmin' }]);
+    const user = JSON.parse(storedUser) as { id: number; firstName: string };
+    const isGroupAdmin = this.users().some((participant) => participant.id === user.id && participant.isGroupAdmin);
+    this.messages.update((messages) => [...messages, { author: user.firstName, text, isAdmin: isGroupAdmin }]);
     this.draftMessage = '';
   }
 }

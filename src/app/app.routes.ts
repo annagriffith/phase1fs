@@ -4,6 +4,7 @@ import { RegisterPage } from './pages/register/register.page';
 import { DashboardPage } from './pages/dashboard.page';
 import { ProfilePage } from './pages/profile/profile.page';
 import { GroupsPage } from './pages/groups/groups.page';
+import { GroupOverviewPage } from './pages/group-overview/group-overview.page';
 import { GroupAdminPage } from './pages/group-admin.page';
 import { SuperAdminPage } from './pages/super-admin/super-admin.page';
 import { ChatRoomPage } from './pages/chat-room/chat-room.page';
@@ -19,6 +20,7 @@ export const routes: Routes = [
 	{ path: 'dashboard', component: DashboardPage, canActivate: [authGuard] },
 	{ path: 'profile', component: ProfilePage, canActivate: [authGuard] },
 	{ path: 'groups', component: GroupsPage, canActivate: [authGuard] },
+	{ path: 'groups/:groupId', component: GroupOverviewPage, canActivate: [authGuard] },
 	{ path: 'request-group', component: RequestGroupPage, canActivate: [authGuard] },
 	{ path: 'requests', component: RequestsPage, canActivate: [authGuard] },
 	{ path: 'group-admin/:groupId', component: GroupAdminPage, canActivate: [authGuard, groupAdminGuard] },

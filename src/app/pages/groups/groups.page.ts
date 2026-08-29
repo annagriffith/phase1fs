@@ -28,10 +28,10 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
             <div *ngIf="message()" class="alert alert-error">{{ message() }}</div>
 
             <div class="group-grid">
-              <article *ngFor="let group of filteredGroups()" class="group-card card">
+              <article *ngFor="let group of filteredGroups()" class="group-card card" [style.borderTopColor]="group.themeColor || 'var(--primary-orange)'">
                 <div class="group-card-header">
                   <div class="group-title">
-                    <div class="group-icon" aria-hidden="true">{{ groupInitial(group.name) }}</div>
+                    <div class="group-icon" aria-hidden="true" [style.backgroundColor]="group.themeColor || 'var(--primary-orange)'">{{ groupInitial(group.name) }}</div>
                     <h3>{{ group.name }}</h3>
                   </div>
                   <span *ngIf="isPending(group)" class="badge badge-pending">Pending</span>
@@ -42,18 +42,15 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
                   <span><strong aria-hidden="true">◉</strong> {{ group.minimumAge }} Minimum Age</span>
                 </div>
                 <div *ngIf="isMember(group)" class="member-tools">
-                  <div class="channel-links" *ngIf="channelsByGroup()[group.id]?.length; else noChannels">
-                    <a *ngFor="let channel of channelsByGroup()[group.id]" [routerLink]="['/chat-room', group.id, channel.id]"># {{ channel.name }}</a>
-                  </div>
-                  <ng-template #noChannels><small class="muted-line">No chat rooms yet.</small></ng-template>
                   <span class="public-label"><strong aria-hidden="true">◉</strong> Public Group</span>
-                  <button type="button" class="btn-secondary" (click)="proposeChannel(group.id)">Propose Channel</button>
+                  <button *ngIf="isAdmin(group)" type="button" class="btn-primary" (click)="createChannel(group.id)">Create Channel</button>
+                  <button *ngIf="!isAdmin(group)" type="button" class="btn-secondary" (click)="proposeChannel(group.id)">Propose Channel</button>
                   <a *ngIf="isAdmin(group)" class="admin-link" [routerLink]="['/group-admin', group.id]">Manage Group</a>
                 </div>
                 <div class="group-actions">
                   <span *ngIf="!isMember(group) && !isPending(group) && !isEligible(group)" class="badge badge-unavailable">Age restricted</span>
                   <button *ngIf="!isMember(group) && !isPending(group) && isEligible(group)" type="button" class="btn-primary" (click)="requestJoin(group.id)">Request to Join</button>
-                  <button *ngIf="isMember(group)" type="button" class="btn-primary view-button" (click)="viewGroup(group.id)">View Group <span aria-hidden="true">→</span></button>
+                  <a *ngIf="isMember(group)" class="btn-primary view-button" [routerLink]="['/groups', group.id]">View Group <span aria-hidden="true">→</span></a>
                 </div>
               </article>
             </div>
@@ -65,7 +62,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
 
             <div *ngIf="proposalGroupId() !== null" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="proposal-title">
               <div class="proposal-dialog">
-                <h2 id="proposal-title">Propose Channel</h2>
+                <h2 id="proposal-title">{{ isProposalAdmin() ? 'Create Channel' : 'Propose Channel' }}</h2>
                 <label for="proposal-name">Channel name</label>
                 <input id="proposal-name" [(ngModel)]="proposalName" />
                 <label for="proposal-description">Description</label>
@@ -73,7 +70,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
                 <p *ngIf="proposalError()" class="alert alert-error">{{ proposalError() }}</p>
                 <div class="proposal-actions">
                   <button type="button" class="btn-secondary" (click)="cancelProposal()">Cancel</button>
-                  <button type="button" class="btn-primary" (click)="submitProposal()">Submit</button>
+                  <button type="button" class="btn-primary" (click)="submitProposal()">{{ isProposalAdmin() ? 'Create' : 'Propose' }}</button>
                 </div>
               </div>
             </div>
@@ -372,6 +369,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       .group-card {
         background: var(--bg-white);
         border: 1px solid var(--grey-lighter);
+        border-top: 4px solid var(--primary-orange);
         border-radius: var(--radius-lg);
         padding: 16px;
         display: flex;
@@ -388,7 +386,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       }
 
       .group-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
-      .group-icon { width: 42px; height: 42px; flex: 0 0 42px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--orange-soft); color: var(--primary-orange); font-size: 16px; font-weight: 700; }
+      .group-icon { width: 42px; height: 42px; flex: 0 0 42px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; color: #fff; font-size: 16px; font-weight: 700; }
 
       .group-card h3 {
         margin: 0;
@@ -614,6 +612,12 @@ export class GroupsPage implements OnInit {
   proposalError = signal('');
   proposalName = '';
   proposalDescription = '';
+  isProposalAdmin = computed(() => {
+    const groupId = this.proposalGroupId();
+    if (groupId === null || this.currentUserId === null) return false;
+    const group = this.filteredGroups().find((g) => g.id === groupId);
+    return group ? (group.adminIds || []).includes(this.currentUserId) : false;
+  });
 
   constructor(
     private readonly api: ApiService
@@ -677,6 +681,13 @@ export class GroupsPage implements OnInit {
     this.proposalError.set('');
   }
 
+  createChannel(groupId: number): void {
+    this.proposalGroupId.set(groupId);
+    this.proposalName = '';
+    this.proposalDescription = '';
+    this.proposalError.set('');
+  }
+
   cancelProposal(): void {
     this.proposalGroupId.set(null);
   }
@@ -691,19 +702,32 @@ export class GroupsPage implements OnInit {
       this.proposalError.set('Channel name is required.');
       return;
     }
-    this.api.requestChannel(groupId, user.id, { name, description: this.proposalDescription.trim() }).subscribe({
-      next: () => { this.message.set('Channel request submitted.'); this.cancelProposal(); },
-      error: (error) => { this.message.set(error?.error?.message || 'Failed to submit channel request.'); },
-    });
-  }
 
-  viewGroup(groupId: number): void {
-    const channel = (this.channelsByGroup()[groupId] || [])[0];
-    if (!channel) {
-      this.message.set('This group has no chat rooms yet.');
-      return;
+    const group = this.filteredGroups().find((g) => g.id === groupId);
+    if (!group) return;
+
+    const isGroupAdmin = group.adminIds?.includes(user.id) || false;
+
+    if (isGroupAdmin) {
+      this.api.createChannelDirect(groupId, user.id, { name, description: this.proposalDescription.trim() }).subscribe({
+        next: () => {
+          this.message.set('Channel created.');
+          this.cancelProposal();
+          // Reload channels for the group
+          this.api.getChannels(groupId, user.id).subscribe({
+            next: (channels) => {
+              this.channelsByGroup.update((map) => ({ ...map, [groupId]: channels }));
+            },
+          });
+        },
+        error: (error) => { this.message.set(error?.error?.message || 'Failed to create channel.'); },
+      });
+    } else {
+      this.api.requestChannel(groupId, user.id, { name, description: this.proposalDescription.trim() }).subscribe({
+        next: () => { this.message.set('Channel request submitted.'); this.cancelProposal(); },
+        error: (error) => { this.message.set(error?.error?.message || 'Failed to submit channel request.'); },
+      });
     }
-    window.location.href = `/chat-room/${groupId}/${channel.id}`;
   }
 
   logout(): void {
