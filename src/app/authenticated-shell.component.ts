@@ -5,6 +5,7 @@ import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { User } from './models/user';
 import { ApiService } from './services/api.service';
+import { SessionService } from './services/session.service';
 
 @Component({
   selector: 'app-authenticated-shell',
@@ -81,15 +82,12 @@ export class AuthenticatedShellComponent implements OnInit {
   user: Omit<User, 'password'> | null = null;
   pendingCount = signal(0);
 
-  constructor(private readonly router: Router, private readonly api: ApiService) {
-    const storedUser = localStorage.getItem('currentUser');
-    if (storedUser) {
-      try {
-        this.user = JSON.parse(storedUser) as Omit<User, 'password'>;
-      } catch {
-        this.user = null;
-      }
-    }
+  constructor(
+    private readonly router: Router,
+    private readonly api: ApiService,
+    private readonly session: SessionService
+  ) {
+    this.user = this.session.getCurrentUser();
   }
 
   ngOnInit(): void {
@@ -110,7 +108,7 @@ export class AuthenticatedShellComponent implements OnInit {
   }
 
   logout(): void {
-    localStorage.removeItem('currentUser');
+    this.session.clear();
     void this.router.navigate(['/login']);
   }
 }

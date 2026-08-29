@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiService } from '../services/api.service';
 import { AuthenticatedShellComponent } from '../authenticated-shell.component';
+import { SessionService } from '../services/session.service';
 
 @Component({
   selector: 'app-request-group-page',
@@ -262,7 +263,8 @@ export class RequestGroupPage implements OnInit {
 
   constructor(
     private readonly api: ApiService,
-    private readonly router: Router
+    private readonly router: Router,
+    private readonly session: SessionService
   ) {}
 
   ngOnInit(): void {
@@ -273,7 +275,7 @@ export class RequestGroupPage implements OnInit {
   }
 
   logout(): void {
-    localStorage.removeItem('currentUser');
+    this.session.clear();
     void this.api;
     window.location.href = '/login';
   }

@@ -3,6 +3,7 @@ import { Component, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { SessionService } from '../../services/session.service';
 
 @Component({
   selector: 'app-login-page',
@@ -278,7 +279,8 @@ export class LoginPage {
 
   constructor(
     private readonly api: ApiService,
-    private readonly router: Router
+    private readonly router: Router,
+    private readonly session: SessionService
   ) {}
 
   login(): void {
@@ -286,7 +288,7 @@ export class LoginPage {
 
     this.api.login(this.email, this.password).subscribe({
       next: (user) => {
-        localStorage.setItem('currentUser', JSON.stringify(user));
+        this.session.setCurrentUser(user);
         void this.router.navigate(['/dashboard']);
       },
       error: (error) => {

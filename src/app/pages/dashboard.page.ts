@@ -6,6 +6,7 @@ import { Group } from '../models/group';
 import { AppRequest } from '../models/request';
 import { User } from '../models/user';
 import { AuthenticatedShellComponent } from '../authenticated-shell.component';
+import { SessionService } from '../services/session.service';
 
 type DashboardView = 'discover' | 'myGroups' | 'myRequests';
 
@@ -383,7 +384,8 @@ export class DashboardPage implements OnInit {
 
   constructor(
     private readonly api: ApiService,
-    private readonly router: Router
+    private readonly router: Router,
+    private readonly session: SessionService
   ) {}
 
   ngOnInit(): void {
@@ -491,7 +493,7 @@ export class DashboardPage implements OnInit {
   }
 
   logout(): void {
-    localStorage.removeItem('currentUser');
+    this.session.clear();
     void this.router.navigate(['/login']);
   }
 }

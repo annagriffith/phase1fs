@@ -3,6 +3,7 @@
 
 **Student Name:** Anna Seby
 **Student Number:** s5395868
+**Workshop:** [LEAVE THIS PLACEHOLDER FOR ME TO ENTER MY REAL WORKSHOP TIME]
 
 
 ---
@@ -88,7 +89,7 @@ The following requirements are based on the assignment specification and lecture
 - Email is treated as the unique identifier for user accounts.
 - Real-time chat via Socket.IO is planned for Phase 2.
 - Messages are stored in memory during a session (Phase 2 will persist to database).
-- Group members see the current participant list and an entry notification in the chat interface. Real-time join/leave events are Phase 2.
+- Phase 1 prototypes the room participant list and join/leave interface. Real-time presence and Socket.IO events are Phase 2.
 
 ---
 
@@ -199,7 +200,7 @@ Current implementation uses **Angular 22 with standalone components**. No shared
 | Service | File | Purpose |
 |---|---|---|
 | **ApiService** | src/app/services/api.service.ts | All HTTP calls to Express backend; wraps fetch with proper headers. |
-| **SessionService** | src/app/services/session.service.ts | Stores currentUserId in localStorage. |
+| **SessionService** | src/app/services/session.service.ts | Manages the currently authenticated user in localStorage using the `currentUser` key. |
 
 ## Guards
 
@@ -251,6 +252,8 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 
 ## Endpoints
 
+Successful read, update, and review requests return `200`. Successful creation requests return `201`. Invalid input returns `400`, missing requester authentication returns `401`, insufficient permissions returns `403`, and missing resources return `404`. Error responses include a `message` field.
+
 ### Authentication
 
 | Method | Route | Auth | Body | Purpose |
@@ -263,7 +266,6 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 
 | Method | Route | Auth | Body | Purpose |
 |---|---|---|---|---|
-| GET | /api/users | — | — | List all users (no passwords) |
 | GET | /api/users/:userId/profile | x-user-id (self) | — | Get own profile |
 | PUT | /api/users/:userId/profile | x-user-id (self) | { firstName?, lastName?, age?, password? } | Update own profile; email cannot change |
 
@@ -295,11 +297,10 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 | POST | /api/admin/group-requests/:requestId/approve | x-user-id (superAdmin) | — | Approve group; requester becomes initial admin |
 | POST | /api/admin/group-requests/:requestId/reject | x-user-id (superAdmin) | { rejectionReason } | Reject group request |
 
-### Group Members (Direct Admin Management)
+### Group Member Administration
 
 | Method | Route | Auth | Body | Purpose |
 |---|---|---|---|---|
-| POST | /api/groups/:groupId/members/:userId | x-user-id (admin) | — | Add user to group |
 | DELETE | /api/groups/:groupId/members/:userId | x-user-id (admin) | — | Remove user from group |
 | POST | /api/groups/:groupId/admins/:userId/promote | x-user-id (admin of this group) | — | Promote member to group admin (requires the caller to already be an admin of this specific group; Super Admin has no automatic bypass) |
 | POST | /api/groups/:groupId/admins/:userId/demote | x-user-id (admin of this group) | — | Demote group admin to member (requires the caller to already be an admin of this specific group; last admin cannot be demoted) |
@@ -310,12 +311,11 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 |---|---|---|---|---|
 | GET | /api/groups/:groupId/channels | x-user-id (member) | — | List channels in group |
 | GET | /api/groups/:groupId/channels/:channelId | x-user-id (member) | — | Get channel details and member list |
-| POST | /api/groups/:groupId/channels/direct | x-user-id (admin) | { name, description } | Create channel directly (admin) |
+| POST | /api/groups/:groupId/channels | x-user-id (admin) | { name, description } | Create channel directly (admin) |
 | PUT | /api/groups/:groupId/channels/:channelId | x-user-id (admin) | { name, description } | Update channel |
 | DELETE | /api/groups/:groupId/channels/:channelId | x-user-id (admin) | — | Delete channel |
 | POST | /api/groups/:groupId/channels/:channelId/members/:userId | x-user-id (admin) | — | Add user to channel |
 | DELETE | /api/groups/:groupId/channels/:channelId/members/:userId | x-user-id (admin) | — | Remove user from channel |
-| POST | /api/groups/:groupId/channels/:channelId/join | x-user-id (member) | — | User joins channel |
 
 ### Channel Creation Requests (Member Proposals)
 
@@ -326,7 +326,7 @@ All endpoints except /api/test, /api/login, and /api/register require authentica
 | POST | /api/groups/:groupId/channel-requests/:requestId/approve | x-user-id (admin) | — | Approve proposal and create channel |
 | POST | /api/groups/:groupId/channel-requests/:requestId/reject | x-user-id (admin) | { rejectionReason } | Reject proposal |
 
-### Ban Requests
+### Group Moderation / Ban Requests
 
 Group bans always go through a request/approval workflow. There is no direct ban action and no unban action — once a ban request is approved, the member is permanently removed from the group.
 

@@ -65,6 +65,21 @@
       ],
       "channelIds": [],
       "bannedUserIds": []
+    },
+    {
+      "id": 3,
+      "name": "qq",
+      "description": "q",
+      "minimumAge": 1,
+      "themeColor": "#eb24d0",
+      "memberIds": [
+        3
+      ],
+      "adminIds": [
+        3
+      ],
+      "channelIds": [],
+      "bannedUserIds": []
     }
   ],
   "channels": [
@@ -137,6 +152,20 @@
       "createdAt": "2026-08-29T12:32:21.514Z",
       "reviewedBy": 2,
       "reviewedAt": "2026-08-29T12:33:03.544Z"
+    },
+    {
+      "id": 5,
+      "type": "createGroup",
+      "requesterId": 3,
+      "proposedName": "qq",
+      "description": "q",
+      "minimumAge": 1,
+      "themeColor": "#eb24d0",
+      "message": "df",
+      "status": "approved",
+      "createdAt": "2026-08-29T13:27:41.305Z",
+      "reviewedBy": 1,
+      "reviewedAt": "2026-08-29T13:28:22.122Z"
     }
   ],
   "auditLogs": [
@@ -268,6 +297,29 @@
         "requestId": 4
       },
       "createdAt": "2026-08-29T12:33:03.548Z"
+    },
+    {
+      "id": 13,
+      "action": "group_request_created",
+      "actorUserId": 3,
+      "targetType": "request",
+      "targetId": 5,
+      "details": {
+        "proposedName": "qq"
+      },
+      "createdAt": "2026-08-29T13:27:41.307Z"
+    },
+    {
+      "id": 14,
+      "action": "group_request_approved",
+      "actorUserId": 1,
+      "targetType": "group",
+      "targetId": 3,
+      "details": {
+        "requestId": 5,
+        "requesterId": 3
+      },
+      "createdAt": "2026-08-29T13:28:22.127Z"
     }
   ],
   "bannedEmails": [
