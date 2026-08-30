@@ -25,6 +25,7 @@ Regular users can:
 - Request to join a group
 - Request a new group
 - Propose a new channel in a group they belong to
+- Report another eligible group member or submit a ban request for Group Admin review
 - View their request history and status
 - Update their profile
 - Access channels in groups they belong to
@@ -44,7 +45,7 @@ Group Admins can:
 - Promote members to Group Admin
 - Demote Group Admins
 - Manage group members
-- Ban users from the group
+- Review member reports and ban requests; approved bans permanently remove the member from that group
 - View banned users
 - Request group deletion
 
@@ -77,10 +78,14 @@ Better Chat uses requests for actions that require approval. These include:
 - Requesting a new group
 - Proposing a new channel
 - Group deletion requests
+- Reporting a group member
+- Requesting a group ban
 
 Requests can have a status of Pending, Approved or Rejected. Rejection reasons are shown where applicable.
 
 When a new group request is approved by the Super Admin, the group is created and the user who requested it becomes the initial member and Group Admin.
+
+Member reports and ban requests are reviewed by a Group Admin of the same group. A report does not automatically ban a user. An approved ban permanently removes the target from that group and prevents rejoining; there is no unban action and the Better Chat account remains active.
 
 ## Data Storage
 

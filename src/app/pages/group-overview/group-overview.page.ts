@@ -7,7 +7,11 @@ import { Channel } from '../../models/channel';
 import { ApiService } from '../../services/api.service';
 import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
 
-type GroupOverview = Group & { channels: Channel[]; isGroupAdmin: boolean };
+type GroupOverview = Group & {
+  channels: Channel[];
+  isGroupAdmin: boolean;
+  members?: Array<{ id: number; firstName: string; lastName: string; isGroupAdmin: boolean }>;
+};
 
 @Component({
   selector: 'app-group-overview-page',
@@ -48,6 +52,43 @@ type GroupOverview = Group & { channels: Channel[]; isGroupAdmin: boolean };
             <a class="btn-secondary" [routerLink]="['/chat-room', g.id, channel.id]">Open</a>
           </div>
         </section>
+
+        <section class="members-section" *ngIf="g.members?.length">
+          <h2>Members</h2>
+          <div *ngFor="let member of g.members" class="member-row">
+            <span>{{ member.firstName }} {{ member.lastName }} <strong *ngIf="member.isGroupAdmin">- Admin</strong></span>
+            <div *ngIf="!member.isGroupAdmin && member.id !== currentUserId" class="member-actions">
+              <button type="button" class="btn-secondary" (click)="openReportDialog(member.id)">Report</button>
+              <button *ngIf="!g.isGroupAdmin" type="button" class="btn-danger" (click)="openBanDialog(member.id)">Request Ban</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div *ngIf="reportDialogOpen()" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="report-dialog-title">
+        <div class="proposal-dialog">
+          <h2 id="report-dialog-title">Report Group Member</h2>
+          <label for="report-reason">Reason</label>
+          <textarea id="report-reason" [(ngModel)]="reportReason"></textarea>
+          <p *ngIf="reportError()" class="alert alert-error">{{ reportError() }}</p>
+          <div class="proposal-actions">
+            <button type="button" class="btn-secondary" (click)="cancelReportDialog()">Cancel</button>
+            <button type="button" class="btn-primary" (click)="submitReport()">Submit Report</button>
+          </div>
+        </div>
+      </div>
+
+      <div *ngIf="banDialogOpen()" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="ban-dialog-title">
+        <div class="proposal-dialog">
+          <h2 id="ban-dialog-title">Request Group Ban</h2>
+          <label for="ban-reason">Reason</label>
+          <textarea id="ban-reason" [(ngModel)]="banReason"></textarea>
+          <p *ngIf="banError()" class="alert alert-error">{{ banError() }}</p>
+          <div class="proposal-actions">
+            <button type="button" class="btn-secondary" (click)="cancelBanDialog()">Cancel</button>
+            <button type="button" class="btn-primary" (click)="submitBanRequest()">Submit Ban Request</button>
+          </div>
+        </div>
       </div>
 
       <div *ngIf="channelModalOpen()" class="proposal-modal" role="dialog" aria-modal="true" aria-labelledby="channel-modal-title">
@@ -80,6 +121,10 @@ type GroupOverview = Group & { channels: Channel[]; isGroupAdmin: boolean };
       .overview-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
       .channels-section h2 { margin: 0 0 10px; font-size: 16px; }
       .channel-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--grey-lighter); }
+      .members-section { margin-top: 20px; }
+      .members-section h2 { margin: 0 0 10px; font-size: 16px; }
+      .member-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--grey-lighter); }
+      .member-actions { display: flex; gap: 8px; flex-wrap: wrap; }
       .muted-line { color: var(--grey); font-size: 13px; }
       .proposal-modal { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; z-index: 50; }
       .proposal-dialog { width: min(420px, 92vw); background: var(--bg-white); border-radius: var(--radius-lg); padding: 20px; display: flex; flex-direction: column; gap: 10px; }
@@ -95,9 +140,17 @@ export class GroupOverviewPage implements OnInit {
   group = signal<GroupOverview | null>(null);
   message = signal('');
   channelModalOpen = signal(false);
+  reportDialogOpen = signal(false);
+  banDialogOpen = signal(false);
   proposalName = '';
   proposalDescription = '';
   proposalError = signal('');
+  reportReason = '';
+  reportError = signal('');
+  reportTargetUserId: number | null = null;
+  banReason = '';
+  banError = signal('');
+  banTargetUserId: number | null = null;
 
   constructor(
     private readonly api: ApiService,
@@ -144,6 +197,64 @@ export class GroupOverviewPage implements OnInit {
 
   cancelChannelModal(): void {
     this.channelModalOpen.set(false);
+  }
+
+  openReportDialog(userId: number): void {
+    this.reportTargetUserId = userId;
+    this.reportReason = '';
+    this.reportError.set('');
+    this.reportDialogOpen.set(true);
+  }
+
+  cancelReportDialog(): void {
+    this.reportTargetUserId = null;
+    this.reportDialogOpen.set(false);
+    this.reportError.set('');
+  }
+
+  submitReport(): void {
+    if (!this.currentUserId || !this.groupId || this.reportTargetUserId === null) {
+      this.reportError.set('Unable to submit a report.');
+      return;
+    }
+    const reason = this.reportReason.trim();
+    if (!reason) {
+      this.reportError.set('A reason is required.');
+      return;
+    }
+    this.api.reportUser(this.groupId, this.reportTargetUserId, this.currentUserId, reason).subscribe({
+      next: () => { this.cancelReportDialog(); this.message.set('Report submitted for Group Admin review.'); },
+      error: (error) => { this.reportError.set(error?.error?.message || 'Failed to submit report.'); },
+    });
+  }
+
+  openBanDialog(userId: number): void {
+    this.banTargetUserId = userId;
+    this.banReason = '';
+    this.banError.set('');
+    this.banDialogOpen.set(true);
+  }
+
+  cancelBanDialog(): void {
+    this.banTargetUserId = null;
+    this.banDialogOpen.set(false);
+    this.banError.set('');
+  }
+
+  submitBanRequest(): void {
+    if (!this.currentUserId || !this.groupId || this.banTargetUserId === null) {
+      this.banError.set('Unable to submit a ban request.');
+      return;
+    }
+    const reason = this.banReason.trim();
+    if (!reason) {
+      this.banError.set('A reason is required.');
+      return;
+    }
+    this.api.banGroupMember(this.groupId, this.banTargetUserId, this.currentUserId, reason).subscribe({
+      next: () => { this.cancelBanDialog(); this.message.set('Ban request submitted for review.'); },
+      error: (error) => { this.banError.set(error?.error?.message || 'Failed to submit ban request.'); },
+    });
   }
 
   submitChannel(): void {

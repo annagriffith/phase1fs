@@ -318,7 +318,7 @@ app.get('/api/groups/:groupId', (req, res) => {
   const channels = loadChannels().filter((channel) => channel.groupId === group.id);
   const response = { ...group, channels, isGroupAdmin: isGroupAdmin(group, requester.id) };
 
-  if (canManage) {
+  if (canManage || isMember) {
     response.members = (group.memberIds || [])
       .map((memberId) => {
         const user = getUserById(users, memberId);
@@ -338,6 +338,9 @@ app.get('/api/groups/:groupId', (req, res) => {
         };
       })
       .filter(Boolean);
+  }
+
+  if (canManage) {
     response.bannedUsers = (group.bannedUserIds || []).map((id) => getUserById(users, id)).filter(Boolean).map(({ password, ...user }) => user);
   }
 
@@ -1154,26 +1157,80 @@ app.delete('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res
   return res.json(channel);
 });
 
-app.post('/api/groups/:groupId/bans/:userId', (req, res) => {
+app.post('/api/groups/:groupId/ban-requests', (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
   const groupId = toId(req.params.groupId);
-  const targetUserId = toId(req.params.userId);
+  const targetUserId = toId(req.body.targetUserId);
   const groups = loadGroups();
   const group = groups.find((item) => item.id === groupId);
 
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group) return res.status(404).json({ message: 'Group not found.' });
-  if (!isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
   if (!Number.isInteger(targetUserId) || !users.some((user) => user.id === targetUserId)) return res.status(404).json({ message: 'Target user not found.' });
-  if (!(group.memberIds || []).includes(targetUserId)) return res.status(400).json({ message: 'Target user must be a group member.' });
-  if ((group.adminIds || []).includes(targetUserId)) return res.status(400).json({ message: 'A group admin cannot be banned.' });
-  group.memberIds = (group.memberIds || []).filter((id) => id !== targetUserId);
-  group.bannedUserIds = [...new Set([...(group.bannedUserIds || []), targetUserId])];
-  const channels = loadChannels().map((channel) => channel.groupId === groupId ? { ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== targetUserId) } : channel);
-  saveGroups(groups); saveChannels(channels);
-  addAuditLog('group_member_banned', requester.id, 'group', groupId, { userId: targetUserId });
+  if (!(group.memberIds || []).includes(requester.id)) return res.status(403).json({ message: 'Only group members can submit ban requests.' });
+  if (targetUserId === requester.id || !(group.memberIds || []).includes(targetUserId)) return res.status(400).json({ message: 'Target user must be another group member.' });
+  if ((group.adminIds || []).includes(targetUserId)) return res.status(400).json({ message: 'A group admin cannot be reported for a group ban.' });
+  const reason = String(req.body.reason || '').trim();
+  if (!reason) return res.status(400).json({ message: 'A reason is required.' });
+  const requests = loadRequests();
+  if (requests.some((item) => item.type === 'banMember' && item.groupId === groupId && item.targetUserId === targetUserId && item.status === 'pending')) return res.status(409).json({ message: 'A pending ban request already exists.' });
+  const banRequest = { id: nextId(requests), type: 'banMember', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
+  requests.push(banRequest);
+  saveRequests(requests);
+  addAuditLog('group_ban_requested', requester.id, 'group', groupId, { targetUserId });
+  return res.status(201).json(banRequest);
+});
+
+app.get('/api/groups/:groupId/ban-requests', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const group = loadGroups().find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
+  return res.json(loadRequests().filter((item) => item.type === 'banMember' && item.groupId === groupId && item.status === 'pending'));
+});
+
+app.post('/api/groups/:groupId/ban-requests/:requestId/approve', (req, res) => {
+  const users = loadUsers();
+  const requester = getRequester(req, users);
+  const groupId = toId(req.params.groupId);
+  const requestId = toId(req.params.requestId);
+  const groups = loadGroups();
+  const group = groups.find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
+  const requests = loadRequests();
+  const banRequest = requests.find((item) => item.id === requestId && item.type === 'banMember' && item.groupId === groupId && item.status === 'pending');
+  if (!banRequest) return res.status(404).json({ message: 'Pending ban request not found.' });
+  if (banRequest.requesterId === requester.id) return res.status(403).json({ message: 'The reporter cannot approve their own request.' });
+  if ((group.adminIds || []).includes(banRequest.targetUserId)) return res.status(400).json({ message: 'A group admin cannot be banned.' });
+  group.memberIds = (group.memberIds || []).filter((id) => id !== banRequest.targetUserId);
+  group.adminIds = (group.adminIds || []).filter((id) => id !== banRequest.targetUserId);
+  group.bannedUserIds = [...new Set([...(group.bannedUserIds || []), banRequest.targetUserId])];
+  const channels = loadChannels().map((channel) => channel.groupId === groupId ? { ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== banRequest.targetUserId) } : channel);
+  banRequest.status = 'approved'; banRequest.reviewedBy = requester.id; banRequest.reviewedAt = new Date().toISOString();
+  saveGroups(groups); saveChannels(channels); saveRequests(requests);
+  addAuditLog('group_member_banned', requester.id, 'group', groupId, { userId: banRequest.targetUserId, requestId });
   return res.json({ message: 'User permanently banned from group.' });
+});
+
+app.post('/api/groups/:groupId/ban-requests/:requestId/reject', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const requestId = toId(req.params.requestId);
+  const reason = String(req.body.rejectionReason || '').trim();
+  const group = loadGroups().find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
+  if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
+  const requests = loadRequests();
+  const banRequest = requests.find((item) => item.id === requestId && item.type === 'banMember' && item.groupId === groupId && item.status === 'pending');
+  if (!banRequest) return res.status(404).json({ message: 'Pending ban request not found.' });
+  banRequest.status = 'rejected'; banRequest.rejectionReason = reason; banRequest.reviewedBy = requester.id; banRequest.reviewedAt = new Date().toISOString();
+  saveRequests(requests);
+  addAuditLog('group_ban_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
+  return res.json({ message: 'Ban request rejected.' });
 });
 
 app.post('/api/groups/:groupId/reports', (req, res) => {
@@ -1187,19 +1244,64 @@ app.post('/api/groups/:groupId/reports', (req, res) => {
 
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group) return res.status(404).json({ message: 'Group not found.' });
-  if (!isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
   if (!Number.isInteger(targetUserId) || !users.some((user) => user.id === targetUserId)) return res.status(404).json({ message: 'Target user not found.' });
+  if (!(group.memberIds || []).includes(requester.id)) return res.status(403).json({ message: 'Only group members can submit reports.' });
+  if (targetUserId === requester.id || !(group.memberIds || []).includes(targetUserId)) return res.status(400).json({ message: 'Target user must be another group member.' });
+  if ((group.adminIds || []).includes(targetUserId)) return res.status(400).json({ message: 'A group admin cannot be reported for group moderation.' });
   if (!reason) return res.status(400).json({ message: 'A reason is required.' });
 
   const requests = loadRequests();
   if (requests.some((item) => item.type === 'userReport' && item.targetUserId === targetUserId && item.groupId === groupId && item.status === 'pending')) {
     return res.status(409).json({ message: 'A pending report already exists for this user in this group.' });
   }
-  const report = { id: nextId(requests), type: 'userReport', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
+  const report = { id: nextId(requests), type: 'userReport', scope: 'groupModeration', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
   requests.push(report);
   saveRequests(requests);
   addAuditLog('user_reported', requester.id, 'user', targetUserId, { groupId, reason });
   return res.status(201).json(report);
+});
+
+app.get('/api/groups/:groupId/reports', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const group = loadGroups().find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
+  return res.json(loadRequests().filter((item) => item.type === 'userReport' && item.groupId === groupId && item.status === 'pending'));
+});
+
+app.post('/api/groups/:groupId/reports/:requestId/approve', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const requestId = toId(req.params.requestId);
+  const group = loadGroups().find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
+  const requests = loadRequests();
+  const report = requests.find((item) => item.id === requestId && item.type === 'userReport' && item.groupId === groupId && item.status === 'pending');
+  if (!report) return res.status(404).json({ message: 'Pending report not found.' });
+  report.status = 'approved'; report.reviewedBy = requester.id; report.reviewedAt = new Date().toISOString();
+  saveRequests(requests);
+  addAuditLog('group_report_approved', requester.id, 'request', requestId, { targetUserId: report.targetUserId });
+  return res.json({ message: 'Report approved.' });
+});
+
+app.post('/api/groups/:groupId/reports/:requestId/reject', (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.params.groupId);
+  const requestId = toId(req.params.requestId);
+  const reason = String(req.body.rejectionReason || '').trim();
+  const group = loadGroups().find((item) => item.id === groupId);
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
+  if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
+  const requests = loadRequests();
+  const report = requests.find((item) => item.id === requestId && item.type === 'userReport' && item.groupId === groupId && item.status === 'pending');
+  if (!report) return res.status(404).json({ message: 'Pending report not found.' });
+  report.status = 'rejected'; report.rejectionReason = reason; report.reviewedBy = requester.id; report.reviewedAt = new Date().toISOString();
+  saveRequests(requests);
+  addAuditLog('group_report_rejected', requester.id, 'request', requestId, { targetUserId: report.targetUserId, rejectionReason: reason });
+  return res.json({ message: 'Report rejected.' });
 });
 
 app.get('/api/admin/user-reports', (req, res) => {
@@ -1208,7 +1310,7 @@ app.get('/api/admin/user-reports', (req, res) => {
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
   const users = loadUsers();
   const groups = loadGroups();
-  return res.json(loadRequests().filter((item) => item.type === 'userReport' && item.status === 'pending').map((report) => {
+  return res.json(loadRequests().filter((item) => item.type === 'userReport' && item.status === 'pending' && item.scope !== 'groupModeration').map((report) => {
     const reportedUser = getUserById(users, report.targetUserId);
     const reportedBy = getUserById(users, report.requesterId);
     const group = groups.find((item) => item.id === report.groupId);
@@ -1227,7 +1329,7 @@ app.post('/api/admin/user-reports/:requestId/review', (req, res) => {
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
   const requests = loadRequests();
-  const report = requests.find((item) => item.id === requestId && item.type === 'userReport' && item.status === 'pending');
+  const report = requests.find((item) => item.id === requestId && item.type === 'userReport' && item.status === 'pending' && item.scope !== 'groupModeration');
   if (!report) return res.status(404).json({ message: 'Pending report not found.' });
   report.status = 'reviewed';
   report.reviewedBy = requester.id;
