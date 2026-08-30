@@ -76,7 +76,7 @@ The following requirements are based on the assignment specification and lecture
 | FR10 | Age | Groups have a minimum age that applies to all channels, and users below that age cannot join. |
 | FR11 | Channels | Groups can have zero or more channels, and users can request new channels for admin approval. |
 | FR12 | Requests | Rejected requests must include a reason, and submitted requests cannot be cancelled. |
-| FR13 | Administration | Group members can submit a ban request against another eligible group member. A Group Admin reviews the request, and the original requester cannot approve their own request. Approved group bans are permanent. Group Admins can request permanent account deletion for abusive members and report users to the Super Admin for review. |
+| FR13 | Group Ban | A Group Admin can permanently ban an eligible member from a group. The banned member is removed from the group and cannot rejoin. The ban only applies to that group and does not delete the user's Better Chat account. |
 | FR14 | Audit | The super admin can view and filter audit records. |
 | FR15 | Chat | Group members can access group channels, see users currently in a room, and receive join/leave notifications. |
 | FR16 | Storage | In Phase 1, users, groups, and channels are stored in a server-side JSON file. |
@@ -325,16 +325,13 @@ Successful read, update, and review requests return `200`. Successful creation r
 | POST | /api/groups/:groupId/channel-requests/:requestId/approve | x-user-id (admin) | — | Approve proposal and create channel |
 | POST | /api/groups/:groupId/channel-requests/:requestId/reject | x-user-id (admin) | { rejectionReason } | Reject proposal |
 
-### Group Moderation / Ban Requests
+### Group Moderation / Bans
 
-Group bans always go through a request/approval workflow. There is no direct ban action and no unban action — once a ban request is approved, the member is permanently removed from the group.
+Group Admins can permanently ban eligible group members directly. A ban removes the member from the group, blocks rejoining, applies only to that group, and does not delete the user's account. There is no unban action.
 
 | Method | Route | Auth | Body | Purpose |
 |---|---|---|---|---|
-| POST | /api/groups/:groupId/ban-requests | x-user-id (member) | { targetUserId, reason } | Create a ban request against a group member |
-| GET | /api/groups/:groupId/ban-requests | x-user-id (admin) | — | List pending ban requests for the group |
-| POST | /api/groups/:groupId/ban-requests/:requestId/approve | x-user-id (admin) | — | Approve ban request; permanently bans the member (self-approval by the original requester is blocked) |
-| POST | /api/groups/:groupId/ban-requests/:requestId/reject | x-user-id (admin) | { rejectionReason } | Reject ban request |
+| POST | /api/groups/:groupId/bans/:userId | x-user-id (admin) | — | Permanently ban an eligible group member |
 | POST | /api/groups/:groupId/reports | x-user-id (admin) | { targetUserId, reason } | Report a user to the Super Admin |
 | GET | /api/admin/user-reports | x-user-id (superAdmin) | — | List pending user reports |
 | POST | /api/admin/user-reports/:requestId/review | x-user-id (superAdmin) | — | Mark a user report as reviewed |

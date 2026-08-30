@@ -29,6 +29,26 @@
       "age": 25,
       "role": "user",
       "banned": false
+    },
+    {
+      "id": 4,
+      "email": "aa@aa.com",
+      "password": "aa",
+      "firstName": "aa",
+      "lastName": "aa",
+      "age": 44,
+      "role": "user",
+      "banned": false
+    },
+    {
+      "id": 5,
+      "email": "qa@qa.com",
+      "password": "qa",
+      "firstName": "qa",
+      "lastName": "qa",
+      "age": 33,
+      "role": "user",
+      "banned": false
     }
   ],
   "groups": [
@@ -39,8 +59,7 @@
       "minimumAge": 18,
       "themeColor": "#2563eb",
       "memberIds": [
-        2,
-        3
+        2
       ],
       "adminIds": [
         2
@@ -49,7 +68,9 @@
         1,
         2
       ],
-      "bannedUserIds": []
+      "bannedUserIds": [
+        3
+      ]
     },
     {
       "id": 2,
@@ -73,13 +94,16 @@
       "minimumAge": 1,
       "themeColor": "#eb24d0",
       "memberIds": [
-        3
+        3,
+        5
       ],
       "adminIds": [
         3
       ],
       "channelIds": [],
-      "bannedUserIds": []
+      "bannedUserIds": [
+        4
+      ]
     }
   ],
   "channels": [
@@ -166,6 +190,34 @@
       "createdAt": "2026-08-29T13:27:41.305Z",
       "reviewedBy": 1,
       "reviewedAt": "2026-08-29T13:28:22.122Z"
+    },
+    {
+      "id": 6,
+      "type": "joinGroup",
+      "requesterId": 4,
+      "groupId": 3,
+      "status": "approved",
+      "createdAt": "2026-08-30T05:33:11.942Z",
+      "reviewedBy": 3,
+      "reviewedAt": "2026-08-30T05:33:40.155Z"
+    },
+    {
+      "id": 7,
+      "type": "joinGroup",
+      "requesterId": 4,
+      "groupId": 1,
+      "status": "pending",
+      "createdAt": "2026-08-30T05:49:09.999Z"
+    },
+    {
+      "id": 8,
+      "type": "joinGroup",
+      "requesterId": 5,
+      "groupId": 3,
+      "status": "approved",
+      "createdAt": "2026-08-30T05:50:55.801Z",
+      "reviewedBy": 3,
+      "reviewedAt": "2026-08-30T05:51:04.983Z"
     }
   ],
   "auditLogs": [
@@ -320,6 +372,79 @@
         "requesterId": 3
       },
       "createdAt": "2026-08-29T13:28:22.127Z"
+    },
+    {
+      "id": 15,
+      "action": "join_request_created",
+      "actorUserId": 4,
+      "targetType": "group",
+      "targetId": 3,
+      "details": {},
+      "createdAt": "2026-08-30T05:33:11.944Z"
+    },
+    {
+      "id": 16,
+      "action": "join_request_approved",
+      "actorUserId": 3,
+      "targetType": "group",
+      "targetId": 3,
+      "details": {
+        "userId": 4,
+        "requestId": 6
+      },
+      "createdAt": "2026-08-30T05:33:40.159Z"
+    },
+    {
+      "id": 17,
+      "action": "group_member_banned",
+      "actorUserId": 3,
+      "targetType": "group",
+      "targetId": 3,
+      "details": {
+        "userId": 4
+      },
+      "createdAt": "2026-08-30T05:45:06.980Z"
+    },
+    {
+      "id": 18,
+      "action": "group_member_banned",
+      "actorUserId": 2,
+      "targetType": "group",
+      "targetId": 1,
+      "details": {
+        "userId": 3
+      },
+      "createdAt": "2026-08-30T05:47:42.158Z"
+    },
+    {
+      "id": 19,
+      "action": "join_request_created",
+      "actorUserId": 4,
+      "targetType": "group",
+      "targetId": 1,
+      "details": {},
+      "createdAt": "2026-08-30T05:49:10.002Z"
+    },
+    {
+      "id": 20,
+      "action": "join_request_created",
+      "actorUserId": 5,
+      "targetType": "group",
+      "targetId": 3,
+      "details": {},
+      "createdAt": "2026-08-30T05:50:55.804Z"
+    },
+    {
+      "id": 21,
+      "action": "join_request_approved",
+      "actorUserId": 3,
+      "targetType": "group",
+      "targetId": 3,
+      "details": {
+        "userId": 5,
+        "requestId": 8
+      },
+      "createdAt": "2026-08-30T05:51:04.987Z"
     }
   ],
   "bannedEmails": [
