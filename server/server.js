@@ -21,7 +21,7 @@ const {
 
 const app = express();
 const httpServer = http.createServer(app);
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 let chatIo;
