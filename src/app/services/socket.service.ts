@@ -10,6 +10,8 @@ export interface ChatMessage {
   senderName: string;
   type: 'text' | 'image';
   content: string;
+  imageUrl?: string;
+  caption?: string;
   createdAt: string;
 }
 

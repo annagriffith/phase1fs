@@ -20,13 +20,28 @@ import { Subscription } from 'rxjs';
             <p *ngFor="let message of messages()" [class.notification]="message.kind === 'notification'">
               <ng-container *ngIf="message.kind === 'message'; else notificationMessage">
                 <b>{{ message.senderName }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span>
-                <small class="message-time">{{ message.createdAt | date:'shortTime' }}</small><br />{{ message.content }}
+                <small class="message-time">{{ message.createdAt | date:'shortTime' }}</small>
+                <ng-container *ngIf="message.type === 'image'; else textContent">
+                  <img *ngIf="!message.imageFailed" class="chat-image" [src]="imageUrl(message.imageUrl || message.content)" [alt]="message.caption || 'Shared image'" (error)="markImageFailed(message)" />
+                  <span *ngIf="message.imageFailed" class="image-fallback">Image unavailable</span>
+                  <span *ngIf="message.caption" class="image-caption">{{ message.caption }}</span>
+                </ng-container>
+                <ng-template #textContent><br />{{ message.content }}</ng-template>
               </ng-container>
               <ng-template #notificationMessage>{{ message.content }}</ng-template>
             </p>
           </div>
           <p *ngIf="errorMessage()" class="chat-error">{{ errorMessage() }}</p>
-          <form class="composer" (ngSubmit)="sendMessage()"><input name="message" [(ngModel)]="draftMessage" maxlength="1000" placeholder="Type a message..." /><button type="submit">Send</button></form>
+          <div *ngIf="selectedImage" class="attachment-preview">
+            <img *ngIf="imagePreviewUrl" [src]="imagePreviewUrl" alt="Selected image preview" />
+            <span>{{ selectedImage.name }}</span>
+            <button type="button" (click)="clearSelectedImage()">Remove</button>
+          </div>
+          <form class="composer" (ngSubmit)="sendMessage()">
+            <label class="attach-button">Attach image<input type="file" accept="image/jpeg,image/png,image/gif,image/webp" (change)="selectImage($event)" /></label>
+            <input name="message" [(ngModel)]="draftMessage" maxlength="1000" [placeholder]="selectedImage ? 'Optional image caption...' : 'Type a message...'" />
+            <button type="submit">Send</button>
+          </form>
         </section>
         <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users()">{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users().length }} users shown in this room</small></aside>
       </div>
@@ -138,6 +153,13 @@ import { Subscription } from 'rxjs';
 
     .chat-error { margin: 0; padding: 8px 20px; color: #7F1D1D; background: var(--danger-light); font-size: 12px; }
 
+    .chat-image { display: block; max-width: min(100%, 420px); max-height: 320px; margin-top: 6px; border-radius: 8px; object-fit: contain; }
+    .image-caption, .image-fallback { display: block; margin-top: 4px; color: var(--grey); font-size: 12px; }
+    .attachment-preview { display: flex; align-items: center; gap: 8px; padding: 8px 20px; border-top: 1px solid var(--grey-lighter); font-size: 12px; }
+    .attachment-preview img { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; }
+    .attachment-preview button, .attach-button { border: 0; color: var(--primary-orange); background: transparent; cursor: pointer; font: inherit; }
+    .attach-button input { display: none; }
+
     .notification {
       color: var(--grey);
       font-style: italic;
@@ -246,13 +268,15 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   channelName = signal('Loading channel...');
   themeColor = signal('#F97316');
   users = signal<{ id: number; firstName: string; isGroupAdmin: boolean }[]>([]);
-  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; content: string; createdAt?: string; isAdmin?: boolean }[]>([]);
+  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; content: string; createdAt?: string; isAdmin?: boolean; type?: 'text' | 'image'; imageUrl?: string; caption?: string; imageFailed?: boolean }[]>([]);
   errorMessage = signal('');
   draftMessage = '';
   private readonly subscriptions = new Subscription();
   private currentGroupId = 0;
   private currentChannelId = 0;
   private currentUserId = 0;
+  selectedImage: File | null = null;
+  imagePreviewUrl: string | null = null;
   @ViewChild('messagesContainer') private messagesContainer?: ElementRef<HTMLElement>;
 
   constructor(
@@ -330,7 +354,15 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   sendMessage(): void {
     const text = this.draftMessage.trim();
     const storedUser = localStorage.getItem('currentUser');
-    if (!text || text.length > 1000 || !storedUser || !this.currentUserId) {
+    if (!storedUser || !this.currentUserId) return;
+    if (this.selectedImage) {
+      this.api.uploadChatImage(this.currentGroupId, this.currentChannelId, this.currentUserId, this.selectedImage, text).subscribe({
+        next: () => { this.clearSelectedImage(); this.draftMessage = ''; this.errorMessage.set(''); },
+        error: (error) => this.errorMessage.set(error?.error?.message || 'Image upload failed.'),
+      });
+      return;
+    }
+    if (!text || text.length > 1000) {
       if (text.length > 1000) this.errorMessage.set('Messages must be 1000 characters or fewer.');
       return;
     }
@@ -342,19 +374,58 @@ export class ChatRoomPage implements OnInit, OnDestroy {
     this.socketService.leaveChannel();
     this.socketService.disconnect();
     this.subscriptions.unsubscribe();
+    this.clearSelectedImage();
+  }
+
+  selectImage(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const acceptedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    if (!acceptedTypes.includes(file.type)) {
+      this.errorMessage.set('Only JPEG, PNG, GIF and WebP images are supported.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      this.errorMessage.set('Image must be smaller than 5 MB.');
+      input.value = '';
+      return;
+    }
+    this.clearSelectedImage();
+    this.selectedImage = file;
+    this.imagePreviewUrl = URL.createObjectURL(file);
+    this.errorMessage.set('');
+  }
+
+  clearSelectedImage(): void {
+    if (this.imagePreviewUrl) URL.revokeObjectURL(this.imagePreviewUrl);
+    this.selectedImage = null;
+    this.imagePreviewUrl = null;
+  }
+
+  imageUrl(url: string): string {
+    return url.startsWith('http') ? url : `http://localhost:3000${url}`;
+  }
+
+  markImageFailed(message: { imageFailed?: boolean }): void {
+    message.imageFailed = true;
   }
 
   private isCurrentChannel(message?: ChatMessage): boolean {
     return !!message && message.groupId === this.currentGroupId && message.channelId === this.currentChannelId;
   }
 
-  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; content: string; createdAt: string; isAdmin: boolean } {
+  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; content: string; createdAt: string; isAdmin: boolean; type: 'text' | 'image'; imageUrl?: string; caption?: string } {
     return {
       kind: 'message',
       senderName: message.senderName,
       content: message.content,
       createdAt: message.createdAt,
       isAdmin: this.users().some((user) => user.id === message.senderId && user.isGroupAdmin),
+      type: message.type,
+      imageUrl: message.imageUrl,
+      caption: message.caption,
     };
   }
 

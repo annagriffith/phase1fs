@@ -1,8 +1,12 @@
 const express = require('express');
 const cors = require('cors');
 const http = require('http');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const multer = require('multer');
 const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
-const { createChatSocketServer, initializeChatMessages } = require('./chat-socket');
+const { createChatSocketServer, initializeChatMessages, roomName } = require('./chat-socket');
 const {
   initializeMongoStore,
   readDataStore,
@@ -18,9 +22,26 @@ const {
 const app = express();
 const httpServer = http.createServer(app);
 const PORT = 3000;
+const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+let chatIo;
+
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, callback) => callback(null, UPLOADS_DIR),
+    filename: (_req, _file, callback) => callback(null, `${crypto.randomUUID()}.upload`),
+  }),
+  limits: { fileSize: MAX_IMAGE_SIZE },
+  fileFilter: (_req, file, callback) => {
+    callback(null, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.mimetype));
+  },
+});
 
 app.use(cors());
 app.use(express.json());
+app.use('/uploads', express.static(UPLOADS_DIR, { fallthrough: false }));
 
 function loadUsers() {
   return readDataStore().users;
@@ -135,6 +156,86 @@ function addAuditLog(action, actorUserId, targetType, targetId, details) {
   });
   saveAuditLogs(auditLogs);
 }
+
+function detectImageType(buffer) {
+  if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return { extension: 'jpg', mimeType: 'image/jpeg' };
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { extension: 'png', mimeType: 'image/png' };
+  if (buffer.subarray(0, 6).toString('ascii') === 'GIF87a' || buffer.subarray(0, 6).toString('ascii') === 'GIF89a') return { extension: 'gif', mimeType: 'image/gif' };
+  if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return { extension: 'webp', mimeType: 'image/webp' };
+  return null;
+}
+
+function parseImageUpload(req, res, next) {
+  upload.single('image')(req, res, (error) => {
+    if (!error) return next();
+    if (req.file?.path) fs.promises.unlink(req.file.path).catch(() => undefined);
+    if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ message: 'Image must be smaller than 5 MB.' });
+    }
+    return res.status(400).json({ message: 'Only JPEG, PNG, GIF and WebP images are supported.' });
+  });
+}
+
+app.post('/api/chat/images', parseImageUpload, async (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const groupId = toId(req.body.groupId);
+  const channelId = toId(req.body.channelId);
+  const caption = String(req.body.caption || '').trim();
+
+  if (!requester) return res.status(401).json({ message: 'Requester is required.' });
+  if (Number.isNaN(groupId) || Number.isNaN(channelId)) return res.status(400).json({ message: 'Invalid group or channel.' });
+  if (!req.file) return res.status(400).json({ message: 'Please select a JPEG, PNG, GIF or WebP image.' });
+  if (caption.length > 500) {
+    await fs.promises.unlink(req.file.path).catch(() => undefined);
+    return res.status(400).json({ message: 'Image captions must be 500 characters or fewer.' });
+  }
+
+  const group = loadGroups().find((item) => item.id === groupId);
+  const channel = loadChannels().find((item) => item.id === channelId && item.groupId === groupId);
+  const authorized = group && channel && !requester.banned && !(group.bannedUserIds || []).includes(requester.id)
+    && (group.memberIds || []).includes(requester.id) && (channel.memberIds || []).includes(requester.id);
+  if (!authorized) {
+    await fs.promises.unlink(req.file.path).catch(() => undefined);
+    return res.status(403).json({ message: 'You are not allowed to upload to this channel.' });
+  }
+
+  const fileBuffer = await fs.promises.readFile(req.file.path);
+  const imageType = detectImageType(fileBuffer);
+  if (!imageType) {
+    await fs.promises.unlink(req.file.path).catch(() => undefined);
+    return res.status(400).json({ message: 'The uploaded file is not a valid supported image.' });
+  }
+
+  const filename = `${crypto.randomUUID()}.${imageType.extension}`;
+  const finalPath = path.join(UPLOADS_DIR, filename);
+  await fs.promises.rename(req.file.path, finalPath);
+
+  try {
+    const collection = getMongoDatabase().collection('chatMessages');
+    const latest = await collection.findOne({}, { sort: { id: -1 }, projection: { id: 1 } });
+    const message = {
+      id: Number(latest?.id || 0) + 1,
+      groupId,
+      channelId,
+      senderId: requester.id,
+      senderName: `${requester.firstName} ${requester.lastName}`.trim(),
+      type: 'image',
+      content: `/uploads/${filename}`,
+      imageUrl: `/uploads/${filename}`,
+      caption,
+      mimeType: imageType.mimeType,
+      createdAt: new Date().toISOString(),
+    };
+    await collection.insertOne(message);
+    const publicMessage = { ...message };
+    delete publicMessage._id;
+    chatIo.to(roomName(groupId, channelId)).emit('chat-message', publicMessage);
+    return res.status(201).json(publicMessage);
+  } catch (error) {
+    await fs.promises.unlink(finalPath).catch(() => undefined);
+    throw error;
+  }
+});
 
 app.use((req, res, next) => {
   const sendJson = res.json.bind(res);
@@ -1521,7 +1622,7 @@ async function startServer() {
     const database = await connectToMongoDB();
     await initializeMongoStore(database);
     await initializeChatMessages(database);
-    createChatSocketServer(httpServer, {
+    chatIo = createChatSocketServer(httpServer, {
       getDatabase: getMongoDatabase,
       loadUsers,
       loadGroups,

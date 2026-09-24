@@ -17,6 +17,37 @@ export class ApiService {
     return this.http.post<Omit<User, 'password'>>(`${this.baseUrl}/login`, { email, password });
   }
 
+  uploadChatImage(groupId: number, channelId: number, requesterId: number, image: File, caption = ''): Observable<{
+    id: number;
+    groupId: number;
+    channelId: number;
+    senderId: number;
+    senderName: string;
+    type: 'image';
+    content: string;
+    imageUrl: string;
+    caption: string;
+    createdAt: string;
+  }> {
+    const formData = new FormData();
+    formData.append('image', image, image.name);
+    formData.append('groupId', String(groupId));
+    formData.append('channelId', String(channelId));
+    formData.append('caption', caption);
+    return this.http.post<{
+      id: number;
+      groupId: number;
+      channelId: number;
+      senderId: number;
+      senderName: string;
+      type: 'image';
+      content: string;
+      imageUrl: string;
+      caption: string;
+      createdAt: string;
+    }>(`${this.baseUrl}/chat/images`, formData, { headers: this.asRequesterHeader(requesterId) });
+  }
+
   register(payload: {
     firstName: string;
     lastName: string;
