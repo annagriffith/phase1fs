@@ -22,27 +22,27 @@ import { ApiService } from '../../services/api.service';
             <div class="form-row">
               <div class="form-group">
                 <label for="firstName">First Name</label>
-                <input id="firstName" name="firstName" type="text" [(ngModel)]="firstName" placeholder="Your first name" />
+                <input id="firstName" name="firstName" type="text" [(ngModel)]="firstName" placeholder="Your first name" maxlength="80" required />
               </div>
               <div class="form-group">
                 <label for="lastName">Last Name</label>
-                <input id="lastName" name="lastName" type="text" [(ngModel)]="lastName" placeholder="Your last name" />
+                <input id="lastName" name="lastName" type="text" [(ngModel)]="lastName" placeholder="Your last name" maxlength="80" required />
               </div>
             </div>
 
             <div class="form-group">
               <label for="email">Email</label>
-              <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="you@example.com" />
+              <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="you@example.com" maxlength="254" required />
             </div>
 
             <div class="form-group">
               <label for="age">Age</label>
-              <input id="age" name="age" type="number" [(ngModel)]="age" placeholder="18" />
+              <input id="age" name="age" type="number" [(ngModel)]="age" placeholder="18" min="1" max="120" required />
             </div>
 
             <div class="form-group">
               <label for="password">Password</label>
-              <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="••••••••" />
+              <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="••••••••" minlength="8" maxlength="128" required />
             </div>
 
             <button type="submit" class="btn-register">Create Account</button>
@@ -300,13 +300,25 @@ export class RegisterPage {
 
   register(): void {
     this.message.set('');
+    const firstName = this.firstName.trim();
+    const lastName = this.lastName.trim();
+    const email = this.email.trim().toLowerCase();
+    const age = Number(this.age);
+    if (!firstName || !lastName || !email || !email.includes('@') || !Number.isInteger(age) || age < 1 || age > 120) {
+      this.message.set('Enter a valid name, email and age between 1 and 120.');
+      return;
+    }
+    if (this.password.length < 8 || this.password.length > 128) {
+      this.message.set('Password must be between 8 and 128 characters.');
+      return;
+    }
 
     this.api
       .register({
-        firstName: this.firstName,
-        lastName: this.lastName,
-        email: this.email,
-        age: Number(this.age),
+        firstName,
+        lastName,
+        email,
+        age,
         password: this.password,
       })
       .subscribe({

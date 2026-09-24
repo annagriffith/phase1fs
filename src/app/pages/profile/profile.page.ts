@@ -32,22 +32,22 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
               <div class="form-row">
                 <div class="form-group">
                   <label for="firstName">First Name</label>
-                  <input id="firstName" type="text" [(ngModel)]="firstName" name="firstName" />
+                  <input id="firstName" type="text" [(ngModel)]="firstName" name="firstName" maxlength="80" required />
                 </div>
                 <div class="form-group">
                   <label for="lastName">Last Name</label>
-                  <input id="lastName" type="text" [(ngModel)]="lastName" name="lastName" />
+                  <input id="lastName" type="text" [(ngModel)]="lastName" name="lastName" maxlength="80" required />
                 </div>
               </div>
 
               <div class="form-group">
                 <label for="age">Age</label>
-                <input id="age" type="number" [(ngModel)]="age" name="age" />
+                <input id="age" type="number" [(ngModel)]="age" name="age" min="1" max="120" required />
               </div>
 
               <div class="form-group">
                 <label for="password">New Password</label>
-                <input id="password" type="password" [(ngModel)]="password" name="password" placeholder="Leave blank to keep current password" />
+                <input id="password" type="password" [(ngModel)]="password" name="password" minlength="8" maxlength="128" placeholder="Leave blank to keep current password" />
               </div>
 
               <div *ngIf="message()" [ngClass]="{'alert': true, 'alert-success': message().includes('updated'), 'alert-error': message().includes('failed')}">
@@ -250,7 +250,18 @@ export class ProfilePage implements OnInit {
     });
   }
   save(): void {
-    const payload = { firstName: this.firstName, lastName: this.lastName, age: Number(this.age), ...(this.password ? { password: this.password } : {}) };
+    const firstName = this.firstName.trim();
+    const lastName = this.lastName.trim();
+    const age = Number(this.age);
+    if (!firstName || !lastName || !Number.isInteger(age) || age < 1 || age > 120) {
+      this.message.set('Enter a valid name and age between 1 and 120.');
+      return;
+    }
+    if (this.password && (this.password.length < 8 || this.password.length > 128)) {
+      this.message.set('Password must be between 8 and 128 characters.');
+      return;
+    }
+    const payload = { firstName, lastName, age, ...(this.password ? { password: this.password } : {}) };
     this.api.updateProfile(this.userId, payload).subscribe({ next: (user) => { this.email.set(user.email); this.password = ''; this.message.set('Profile updated.'); localStorage.setItem('currentUser', JSON.stringify(user)); }, error: (error) => { this.message.set(error?.error?.message || 'Profile update failed.'); } });
   }
 }

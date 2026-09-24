@@ -20,7 +20,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       <div *ngIf="reasonDialog()" class="reason-modal" role="dialog" aria-modal="true" aria-labelledby="reason-title">
         <div class="reason-dialog">
           <h2 id="reason-title">Reason for rejection</h2>
-          <textarea [(ngModel)]="reasonValue" placeholder="Enter a reason"></textarea>
+          <textarea [(ngModel)]="reasonValue" maxlength="500" placeholder="Enter a reason"></textarea>
           <p *ngIf="reasonError" class="message">{{ reasonError }}</p>
           <div class="reason-actions">
             <button type="button" (click)="reasonDialog.set(null)">Cancel</button>
@@ -397,8 +397,8 @@ export class SuperAdminPage {
     const dialog = this.reasonDialog();
     const reason = this.reasonValue.trim();
     if (!userId || !dialog) return;
-    if (!reason) {
-      this.reasonError = 'A reason is required.';
+    if (!reason || reason.length > 500) {
+      this.reasonError = 'Enter a reason between 1 and 500 characters.';
       return;
     }
     this.reasonDialog.set(null);

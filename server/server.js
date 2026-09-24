@@ -72,6 +72,22 @@ function toId(value) {
   return Number.isInteger(parsed) ? parsed : NaN;
 }
 
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
+}
+
+function isValidText(value, minimumLength, maximumLength) {
+  return typeof value === 'string' && value.length >= minimumLength && value.length <= maximumLength;
+}
+
+function isValidAge(age) {
+  return Number.isInteger(age) && age >= 1 && age <= 120;
+}
+
+function isValidThemeColor(value) {
+  return /^#[0-9a-f]{6}$/i.test(value);
+}
+
 function getUserById(users, userId) {
   return users.find((user) => user.id === userId);
 }
@@ -79,6 +95,9 @@ function getUserById(users, userId) {
 function getRequester(req, users) {
   const idFromHeader = req.headers['x-user-id'];
   const idFromBody = req.body && (req.body.requesterId ?? req.body.userId);
+  if (idFromHeader !== undefined && idFromBody !== undefined && String(idFromHeader) !== String(idFromBody)) {
+    return null;
+  }
   const requesterId = toId(idFromHeader ?? idFromBody);
 
   if (Number.isNaN(requesterId)) {
@@ -141,8 +160,8 @@ app.post('/api/login', (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
 
-  if (!email || !password) {
-    return res.status(400).json({ message: 'Email and password are required.' });
+  if (!isValidEmail(email) || !password) {
+    return res.status(400).json({ message: 'Enter a valid email and password.' });
   }
 
   const user = loadUsers().find(
@@ -164,12 +183,16 @@ app.post('/api/register', (req, res) => {
   const age = Number(req.body.age);
   const password = String(req.body.password || '');
 
-  if (!firstName || !lastName || !email || !Number.isFinite(age) || !password) {
-    return res.status(400).json({ message: 'All registration fields are required.' });
+  if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidEmail(email) || !Number.isFinite(age) || !password) {
+    return res.status(400).json({ message: 'Enter valid registration details.' });
   }
 
-  if (age <= 0) {
-    return res.status(400).json({ message: 'Age must be a positive number.' });
+  if (!isValidAge(age)) {
+    return res.status(400).json({ message: 'Age must be between 1 and 120.' });
+  }
+
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({ message: 'Password must be between 8 and 128 characters.' });
   }
 
   const data = readDataStore();
@@ -177,7 +200,7 @@ app.post('/api/register', (req, res) => {
     return res.status(409).json({ message: 'Email is already registered.' });
   }
 
-  if (String(req.body.role || '').trim() === 'superAdmin' || data.users.some((user) => user.role === 'superAdmin')) {
+  if (String(req.body.role || '').trim() === 'superAdmin') {
     // New accounts are always regular users; the seeded account is the only Super Admin.
     if (req.body.role) return res.status(400).json({ message: 'New accounts cannot choose an administrator role.' });
   }
@@ -221,7 +244,8 @@ app.put('/api/users/:userId/profile', (req, res) => {
   const lastName = String(req.body.lastName ?? user.lastName).trim();
   const age = req.body.age !== undefined ? Number(req.body.age) : user.age;
   const password = req.body.password !== undefined ? String(req.body.password) : user.password;
-  if (!firstName || !lastName || !Number.isFinite(age) || age <= 0 || !password) return res.status(400).json({ message: 'Invalid profile fields.' });
+  if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidAge(age) || !password) return res.status(400).json({ message: 'Enter valid profile details.' });
+  if (req.body.password !== undefined && (password.length < 8 || password.length > 128)) return res.status(400).json({ message: 'Password must be between 8 and 128 characters.' });
   user.firstName = firstName; user.lastName = lastName; user.age = age; user.password = password;
   saveUsers(users);
   addAuditLog('profile_updated', requester.id, 'user', user.id, {});
@@ -468,7 +492,7 @@ app.post('/api/groups/:groupId/join-requests/:requestId/reject', (req, res) => {
   const group = loadGroups().find((item) => item.id === groupId);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
+  if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
   const requests = loadRequests();
   const joinRequest = requests.find((item) => item.id === requestId && item.type === 'joinGroup' && item.groupId === groupId && item.status === 'pending');
   if (!joinRequest) return res.status(404).json({ message: 'Pending join request not found.' });
@@ -497,8 +521,8 @@ app.post('/api/requests/group', (req, res) => {
     return res.status(400).json({ message: 'Missing required fields.' });
   }
 
-  if (minimumAge < 0 || minimumAge > 120) {
-    return res.status(400).json({ message: 'minimumAge is out of range.' });
+  if (!isValidText(proposedName, 1, 100) || !isValidText(description, 1, 500) || !isValidAge(minimumAge) || !isValidThemeColor(themeColor) || message.length > 500) {
+    return res.status(400).json({ message: 'Enter a valid group name, description, age and theme colour.' });
   }
 
   const duplicatePending = requests.find(
@@ -646,8 +670,8 @@ app.post('/api/admin/group-requests/:requestId/reject', (req, res) => {
     return res.status(400).json({ message: 'Invalid requestId.' });
   }
 
-  if (!rejectionReason) {
-    return res.status(400).json({ message: 'A rejection reason is required.' });
+  if (!isValidText(rejectionReason, 1, 500)) {
+    return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
   }
 
   const requests = loadRequests();
@@ -706,12 +730,8 @@ app.put('/api/groups/:groupId', (req, res) => {
   const updatedMinimumAge =
     req.body.minimumAge !== undefined ? toId(req.body.minimumAge) : Number(group.minimumAge);
 
-  if (!updatedName || !updatedDescription || !updatedThemeColor || Number.isNaN(updatedMinimumAge)) {
-    return res.status(400).json({ message: 'Invalid update fields.' });
-  }
-
-  if (updatedMinimumAge < 0 || updatedMinimumAge > 120) {
-    return res.status(400).json({ message: 'minimumAge is out of range.' });
+  if (!isValidText(updatedName, 1, 100) || !isValidText(updatedDescription, 1, 500) || !isValidThemeColor(updatedThemeColor) || !isValidAge(updatedMinimumAge)) {
+    return res.status(400).json({ message: 'Enter a valid group name, description, age and theme colour.' });
   }
 
   const previousMinimumAge = Number(group.minimumAge);
@@ -900,8 +920,8 @@ app.post('/api/groups/:groupId/channel-requests', (req, res) => {
   if (!(group.memberIds || []).includes(requester.id)) {
     return res.status(403).json({ message: 'Only group members can propose channels.' });
   }
-  if (!name || !description) {
-    return res.status(400).json({ message: 'Channel name and description are required.' });
+  if (!isValidText(name, 1, 80) || !isValidText(description, 1, 500)) {
+    return res.status(400).json({ message: 'Channel name and description are required and must be valid.' });
   }
 
   const requests = loadRequests();
@@ -962,7 +982,7 @@ app.post('/api/groups/:groupId/channel-requests/:requestId/reject', (req, res) =
   const reason = String(req.body.rejectionReason || '').trim();
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
+  if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
   const requests = loadRequests();
   const channelRequest = requests.find((item) => item.id === requestId && item.type === 'createChannel' && item.groupId === groupId && item.status === 'pending');
   if (!channelRequest) return res.status(404).json({ message: 'Pending channel request not found.' });
@@ -995,8 +1015,8 @@ app.post('/api/groups/:groupId/channels', (req, res) => {
     return res.status(403).json({ message: 'Group admin access required.' });
   }
 
-  if (!name || !description) {
-    return res.status(400).json({ message: 'Channel name and description are required.' });
+  if (!isValidText(name, 1, 80) || !isValidText(description, 1, 500)) {
+    return res.status(400).json({ message: 'Channel name and description are required and must be valid.' });
   }
 
   const channels = loadChannels();
@@ -1038,8 +1058,8 @@ app.put('/api/groups/:groupId/channels/:channelId', (req, res) => {
 
   const name = req.body.name !== undefined ? String(req.body.name).trim() : channel.name;
   const description = req.body.description !== undefined ? String(req.body.description).trim() : channel.description;
-  if (!name || !description) {
-    return res.status(400).json({ message: 'Channel name and description are required.' });
+  if (!isValidText(name, 1, 80) || !isValidText(description, 1, 500)) {
+    return res.status(400).json({ message: 'Channel name and description are required and must be valid.' });
   }
   if (channels.some((item) => item.id !== channelId && item.groupId === groupId && item.name.toLowerCase() === name.toLowerCase())) {
     return res.status(409).json({ message: 'A channel with this name already exists.' });
@@ -1157,7 +1177,7 @@ app.post('/api/groups/:groupId/ban-requests', (req, res) => {
   if (targetUserId === requester.id || !(group.memberIds || []).includes(targetUserId)) return res.status(400).json({ message: 'Target user must be another group member.' });
   if ((group.adminIds || []).includes(targetUserId)) return res.status(400).json({ message: 'A group admin cannot be reported for a group ban.' });
   const reason = String(req.body.reason || '').trim();
-  if (!reason) return res.status(400).json({ message: 'A reason is required.' });
+  if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A reason between 1 and 500 characters is required.' });
   const requests = loadRequests();
   if (requests.some((item) => item.type === 'banMember' && item.groupId === groupId && item.targetUserId === targetUserId && item.status === 'pending')) return res.status(409).json({ message: 'A pending ban request already exists.' });
   const banRequest = { id: nextId(requests), type: 'banMember', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
@@ -1208,7 +1228,7 @@ app.post('/api/groups/:groupId/ban-requests/:requestId/reject', (req, res) => {
   const group = loadGroups().find((item) => item.id === groupId);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
+  if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
   const requests = loadRequests();
   const banRequest = requests.find((item) => item.id === requestId && item.type === 'banMember' && item.groupId === groupId && item.status === 'pending');
   if (!banRequest) return res.status(404).json({ message: 'Pending ban request not found.' });
@@ -1233,7 +1253,7 @@ app.post('/api/groups/:groupId/reports', (req, res) => {
   if (!(group.memberIds || []).includes(requester.id)) return res.status(403).json({ message: 'Only group members can submit reports.' });
   if (targetUserId === requester.id || !(group.memberIds || []).includes(targetUserId)) return res.status(400).json({ message: 'Target user must be another group member.' });
   if ((group.adminIds || []).includes(targetUserId)) return res.status(400).json({ message: 'A group admin cannot be reported for group moderation.' });
-  if (!reason) return res.status(400).json({ message: 'A reason is required.' });
+  if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A reason between 1 and 500 characters is required.' });
 
   const requests = loadRequests();
   if (requests.some((item) => item.type === 'userReport' && item.targetUserId === targetUserId && item.groupId === groupId && item.status === 'pending')) {
@@ -1340,7 +1360,7 @@ app.post('/api/groups/:groupId/delete-user-requests', (req, res) => {
   const requests = loadRequests();
   if (requests.some((item) => item.type === 'deleteUser' && item.targetUserId === targetUserId && item.status === 'pending')) return res.status(409).json({ message: 'A pending deletion request already exists.' });
   const reason = String(req.body.reason || '').trim();
-  if (!reason) return res.status(400).json({ message: 'A reason is required.' });
+  if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A reason between 1 and 500 characters is required.' });
   const deletionRequest = { id: nextId(requests), type: 'deleteUser', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
   requests.push(deletionRequest); saveRequests(requests);
   addAuditLog('user_deletion_requested', requester.id, 'user', targetUserId, { groupId });
@@ -1385,7 +1405,7 @@ app.post('/api/admin/delete-user-requests/:requestId/reject', (req, res) => {
   const reason = String(req.body.rejectionReason || '').trim();
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
+  if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
   const requests = loadRequests();
   const deletionRequest = requests.find((item) => item.id === requestId && item.type === 'deleteUser' && item.status === 'pending');
   if (!deletionRequest) return res.status(404).json({ message: 'Pending deletion request not found.' });
@@ -1479,6 +1499,18 @@ app.get('/api/admin/banned-emails', (req, res) => {
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
   return res.json(readDataStore().bannedEmails);
+});
+
+app.use((req, res) => {
+  res.status(404).json({ message: 'Endpoint not found.' });
+});
+
+app.use((error, req, res, next) => {
+  console.error(`[api] ${error.message}`);
+  if (res.headersSent) return next(error);
+  res.status(error.code === 11000 ? 409 : 500).json({
+    message: error.code === 11000 ? 'The submitted data conflicts with an existing record.' : 'An unexpected server error occurred.',
+  });
 });
 
 async function startServer() {

@@ -27,19 +27,19 @@ import { SessionService } from '../services/session.service';
                 <div class="form-row">
                   <label for="group-name">Group Name <span class="required">*</span></label>
                   <small>Choose a clear and unique name for your community.</small>
-                  <input id="group-name" [(ngModel)]="proposedName" name="proposedName" placeholder="Enter group name" required />
+                    <input id="group-name" [(ngModel)]="proposedName" name="proposedName" placeholder="Enter group name" maxlength="100" required />
                 </div>
 
                 <div class="form-row">
                   <label for="group-description">Description <span class="required">*</span></label>
                   <small>Provide a short description of what this group is about.</small>
-                  <textarea id="group-description" [(ngModel)]="description" name="description" placeholder="Enter group description" required></textarea>
+                    <textarea id="group-description" [(ngModel)]="description" name="description" maxlength="500" placeholder="Enter group description" required></textarea>
                 </div>
 
                 <div class="form-row">
                   <label for="minimum-age">Minimum Age <span class="required">*</span></label>
                   <small>Minimum age required to join this group.</small>
-                  <input id="minimum-age" type="number" [(ngModel)]="minimumAge" name="minimumAge" placeholder="Enter minimum age" min="1" required />
+                    <input id="minimum-age" type="number" [(ngModel)]="minimumAge" name="minimumAge" placeholder="Enter minimum age" min="1" max="120" required />
                 </div>
 
                 <div class="form-row">
@@ -54,7 +54,7 @@ import { SessionService } from '../services/session.service';
                 <div class="form-row">
                   <label for="request-message">Message <span class="optional">(Optional)</span></label>
                   <small>Add any additional message for the Super Admin.</small>
-                  <textarea id="request-message" [(ngModel)]="message" name="message" placeholder="Enter additional message here"></textarea>
+                    <textarea id="request-message" [(ngModel)]="message" name="message" maxlength="500" placeholder="Enter additional message here"></textarea>
                 </div>
 
                 <p *ngIf="feedback()" class="feedback">{{ feedback() }}</p>
@@ -290,13 +290,25 @@ export class RequestGroupPage implements OnInit {
       return;
     }
 
-      this.api
+    const proposedName = this.proposedName.trim();
+    const description = this.description.trim();
+    const minimumAge = Number(this.minimumAge);
+    if (!proposedName || !description || !Number.isInteger(minimumAge) || minimumAge < 1 || minimumAge > 120) {
+      this.feedback.set('Enter a group name, description and minimum age between 1 and 120.');
+      return;
+    }
+    if (!/^#[0-9a-f]{6}$/i.test(this.themeColor) || this.message.trim().length > 500) {
+      this.feedback.set('Enter a valid theme colour and message.');
+      return;
+    }
+
+    this.api
       .submitGroupRequest(this.requesterId, {
-        proposedName: this.proposedName,
-        description: this.description,
-        minimumAge: Number(this.minimumAge),
+        proposedName,
+        description,
+        minimumAge,
         themeColor: this.themeColor,
-        message: this.message,
+        message: this.message.trim(),
       })
       .subscribe({
         next: () => {

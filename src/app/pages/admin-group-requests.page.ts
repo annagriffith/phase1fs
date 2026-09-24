@@ -33,6 +33,7 @@ import { AuthenticatedShellComponent } from '../authenticated-shell.component';
             <button (click)="approve(request.id)">Approve</button>
             <input
               [(ngModel)]="rejectionReasons[request.id]"
+              maxlength="500"
               placeholder="Rejection reason"
             />
             <button (click)="reject(request.id)">Reject</button>
@@ -124,6 +125,10 @@ export class AdminGroupRequestsPage implements OnInit {
     }
 
     const reason = this.rejectionReasons[requestId] || '';
+    if (!reason.trim() || reason.trim().length > 500) {
+      this.feedback.set('Enter a rejection reason between 1 and 500 characters.');
+      return;
+    }
     this.api.rejectGroupRequest(requestId, this.requesterId, reason).subscribe({
       next: (response) => {
         this.feedback.set(response.message);

@@ -18,7 +18,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
             <p class="notification">You joined the room</p>
             <p *ngFor="let message of messages()"><b>{{ message.author }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span><br />{{ message.text }}</p>
           </div>
-          <form class="composer" (ngSubmit)="sendMessage()"><input name="message" [(ngModel)]="draftMessage" placeholder="Type a message..." /><button type="submit">Send</button></form>
+          <form class="composer" (ngSubmit)="sendMessage()"><input name="message" [(ngModel)]="draftMessage" maxlength="1000" placeholder="Type a message..." /><button type="submit">Send</button></form>
         </section>
         <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users()">{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users().length }} users shown in this room</small></aside>
       </div>
@@ -263,7 +263,7 @@ export class ChatRoomPage implements OnInit {
   sendMessage(): void {
     const text = this.draftMessage.trim();
     const storedUser = localStorage.getItem('currentUser');
-    if (!text || !storedUser) return;
+    if (!text || text.length > 1000 || !storedUser) return;
     const user = JSON.parse(storedUser) as { id: number; firstName: string };
     const isGroupAdmin = this.users().some((participant) => participant.id === user.id && participant.isGroupAdmin);
     this.messages.update((messages) => [...messages, { author: user.firstName, text, isAdmin: isGroupAdmin }]);

@@ -35,12 +35,12 @@ import { SessionService } from '../../services/session.service';
           <form class="login-form" (ngSubmit)="login()">
             <div class="form-group">
               <label for="email">Email</label>
-              <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="you@example.com" />
+              <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="you@example.com" maxlength="254" required />
             </div>
 
             <div class="form-group">
               <label for="password">Password</label>
-              <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="••••••••" />
+              <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="••••••••" required />
             </div>
 
             <button type="submit" class="btn-sign-in">Sign In</button>
@@ -285,8 +285,13 @@ export class LoginPage {
 
   login(): void {
     this.errorMessage.set('');
+    const email = this.email.trim().toLowerCase();
+    if (!email || !email.includes('@') || !this.password) {
+      this.errorMessage.set('Enter a valid email and password.');
+      return;
+    }
 
-    this.api.login(this.email, this.password).subscribe({
+    this.api.login(email, this.password).subscribe({
       next: (user) => {
         this.session.setCurrentUser(user);
         void this.router.navigate(['/dashboard']);

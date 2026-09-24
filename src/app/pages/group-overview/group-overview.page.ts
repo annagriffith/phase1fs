@@ -69,7 +69,7 @@ type GroupOverview = Group & {
         <div class="proposal-dialog">
           <h2 id="report-dialog-title">Report Group Member</h2>
           <label for="report-reason">Reason</label>
-          <textarea id="report-reason" [(ngModel)]="reportReason"></textarea>
+          <textarea id="report-reason" [(ngModel)]="reportReason" maxlength="500"></textarea>
           <p *ngIf="reportError()" class="alert alert-error">{{ reportError() }}</p>
           <div class="proposal-actions">
             <button type="button" class="btn-secondary" (click)="cancelReportDialog()">Cancel</button>
@@ -82,7 +82,7 @@ type GroupOverview = Group & {
         <div class="proposal-dialog">
           <h2 id="ban-dialog-title">Request Group Ban</h2>
           <label for="ban-reason">Reason</label>
-          <textarea id="ban-reason" [(ngModel)]="banReason"></textarea>
+          <textarea id="ban-reason" [(ngModel)]="banReason" maxlength="500"></textarea>
           <p *ngIf="banError()" class="alert alert-error">{{ banError() }}</p>
           <div class="proposal-actions">
             <button type="button" class="btn-secondary" (click)="cancelBanDialog()">Cancel</button>
@@ -95,9 +95,9 @@ type GroupOverview = Group & {
         <div class="proposal-dialog">
           <h2 id="channel-modal-title">{{ group()?.isGroupAdmin ? 'Create Channel' : 'Propose Channel' }}</h2>
           <label for="channel-name">Channel name</label>
-          <input id="channel-name" [(ngModel)]="proposalName" />
+          <input id="channel-name" [(ngModel)]="proposalName" maxlength="80" />
           <label for="channel-description">Description</label>
-          <textarea id="channel-description" [(ngModel)]="proposalDescription"></textarea>
+          <textarea id="channel-description" [(ngModel)]="proposalDescription" maxlength="500"></textarea>
           <p *ngIf="proposalError()" class="alert alert-error">{{ proposalError() }}</p>
           <div class="proposal-actions">
             <button type="button" class="btn-secondary" (click)="cancelChannelModal()">Cancel</button>
@@ -218,8 +218,8 @@ export class GroupOverviewPage implements OnInit {
       return;
     }
     const reason = this.reportReason.trim();
-    if (!reason) {
-      this.reportError.set('A reason is required.');
+    if (!reason || reason.length > 500) {
+      this.reportError.set('Enter a reason between 1 and 500 characters.');
       return;
     }
     this.api.reportUser(this.groupId, this.reportTargetUserId, this.currentUserId, reason).subscribe({
@@ -247,8 +247,8 @@ export class GroupOverviewPage implements OnInit {
       return;
     }
     const reason = this.banReason.trim();
-    if (!reason) {
-      this.banError.set('A reason is required.');
+    if (!reason || reason.length > 500) {
+      this.banError.set('Enter a reason between 1 and 500 characters.');
       return;
     }
     this.api.banGroupMember(this.groupId, this.banTargetUserId, this.currentUserId, reason).subscribe({
@@ -261,18 +261,19 @@ export class GroupOverviewPage implements OnInit {
     const currentGroup = this.group();
     if (!this.currentUserId || !currentGroup) return;
     const name = this.proposalName.trim();
-    if (!name) {
-      this.proposalError.set('Channel name is required.');
+    const description = this.proposalDescription.trim();
+    if (!name || !description) {
+      this.proposalError.set('Channel name and description are required.');
       return;
     }
 
     if (currentGroup.isGroupAdmin) {
-      this.api.createChannelDirect(this.groupId, this.currentUserId, { name, description: this.proposalDescription.trim() }).subscribe({
+      this.api.createChannelDirect(this.groupId, this.currentUserId, { name, description }).subscribe({
         next: () => { this.channelModalOpen.set(false); this.load(); },
         error: (error) => { this.proposalError.set(error?.error?.message || 'Failed to create channel.'); },
       });
     } else {
-      this.api.requestChannel(this.groupId, this.currentUserId, { name, description: this.proposalDescription.trim() }).subscribe({
+      this.api.requestChannel(this.groupId, this.currentUserId, { name, description }).subscribe({
         next: () => { this.channelModalOpen.set(false); this.message.set('Channel request submitted.'); },
         error: (error) => { this.proposalError.set(error?.error?.message || 'Failed to submit channel request.'); },
       });

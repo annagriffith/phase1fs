@@ -49,7 +49,7 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
 
         <div class="form-row">
           <label>Description</label>
-          <textarea [(ngModel)]="group!.description"></textarea>
+          <textarea [(ngModel)]="group!.description" maxlength="500"></textarea>
         </div>
 
         <div class="form-row">
@@ -62,7 +62,7 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
 
         <div class="form-row">
           <label>Minimum Age</label>
-          <input type="number" [(ngModel)]="group!.minimumAge" />
+          <input type="number" [(ngModel)]="group!.minimumAge" min="1" max="120" />
         </div>
 
         <button (click)="saveGroup()">Save Group Details</button>
@@ -142,15 +142,15 @@ type GroupDetails = Group & { members: User[]; channels?: Channel[]; bannedUsers
       <details class="card admin-section" *ngIf="groupLoaded()">
         <summary>Channels</summary>
         <div class="channel-form">
-          <input [(ngModel)]="newChannelName" placeholder="New channel name" aria-label="New channel name" />
-          <input [(ngModel)]="newChannelDescription" placeholder="Description" aria-label="New channel description" />
+          <input [(ngModel)]="newChannelName" maxlength="80" placeholder="New channel name" aria-label="New channel name" />
+          <input [(ngModel)]="newChannelDescription" maxlength="500" placeholder="Description" aria-label="New channel description" />
           <button type="button" class="action-primary" (click)="createChannel()">Create Channel</button>
         </div>
         <p *ngIf="channels().length === 0">No channels created yet.</p>
         <article *ngFor="let channel of channels()" class="channel-row">
           <div class="channel-fields">
-            <input [(ngModel)]="channel.name" aria-label="Channel name" />
-            <input [(ngModel)]="channel.description" aria-label="Channel description" />
+            <input [(ngModel)]="channel.name" maxlength="80" aria-label="Channel name" />
+            <input [(ngModel)]="channel.description" maxlength="500" aria-label="Channel description" />
             <small>Assigned members: {{ channel.memberIds.length }}</small>
           </div>
           <div class="member-actions">
@@ -373,8 +373,9 @@ export class GroupAdminPage implements OnInit {
   createChannel(): void {
     if (!this.requesterId || !this.group) return;
     const name = this.newChannelName.trim();
-    if (!name) { this.feedback.set('Channel name is required.'); return; }
-    this.api.createChannelDirect(this.group.id, this.requesterId, { name, description: this.newChannelDescription.trim() }).subscribe({
+    const description = this.newChannelDescription.trim();
+    if (!name || !description) { this.feedback.set('Channel name and description are required.'); return; }
+    this.api.createChannelDirect(this.group.id, this.requesterId, { name, description }).subscribe({
       next: () => { this.feedback.set('Channel created.'); this.newChannelName = ''; this.newChannelDescription = ''; this.loadGroup(); },
       error: (error) => { this.feedback.set(error?.error?.message || 'Failed to create channel.'); },
     });
@@ -420,12 +421,20 @@ export class GroupAdminPage implements OnInit {
       return;
     }
 
+    const name = this.group.name.trim();
+    const description = this.group.description.trim();
+    const minimumAge = Number(this.group.minimumAge);
+    if (!name || !description || !Number.isInteger(minimumAge) || minimumAge < 1 || minimumAge > 120 || !/^#[0-9a-f]{6}$/i.test(this.group.themeColor)) {
+      this.feedback.set('Enter a valid group name, description, theme colour and age between 1 and 120.');
+      return;
+    }
+
     this.api
       .updateGroup(this.group.id, this.requesterId, {
-        name: this.group.name,
-        description: this.group.description,
+        name,
+        description,
         themeColor: this.group.themeColor,
-        minimumAge: Number(this.group.minimumAge),
+        minimumAge,
       })
       .subscribe({
         next: (response) => {
@@ -590,8 +599,8 @@ export class GroupAdminPage implements OnInit {
 
   submitReason(): void {
     const reason = this.reasonValue.trim();
-    if (!reason) {
-      this.reasonError = 'A reason is required.';
+    if (!reason || reason.length > 500) {
+      this.reasonError = 'Enter a reason between 1 and 500 characters.';
       return;
     }
     const action = this.reasonDialog()?.action;

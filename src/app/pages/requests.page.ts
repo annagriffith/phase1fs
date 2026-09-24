@@ -33,6 +33,7 @@ type RequestFilter = 'all' | RequestStatus;
         </div>
 
         <div *ngIf="filteredRequests().length === 0" class="empty-state">No requests match this filter.</div>
+        <div *ngIf="message()" class="alert alert-error">{{ message() }}</div>
         <article *ngFor="let request of filteredRequests()" class="request-card">
           <div class="request-type-icon" [class]="'type-' + request.type" aria-hidden="true">{{ typeIcon(request.type) }}</div>
           <div class="request-details">
@@ -82,6 +83,7 @@ export class RequestsPage implements OnInit {
   requests = signal<AppRequest[]>([]);
   groups = signal<Group[]>([]);
   filter = signal<RequestFilter>('all');
+  message = signal('');
 
   filteredRequests = computed(() => this.filter() === 'all' ? this.requests() : this.requests().filter((request) => request.status === this.filter()));
 
@@ -91,8 +93,14 @@ export class RequestsPage implements OnInit {
     const storedUser = localStorage.getItem('currentUser');
     const userId = storedUser ? Number((JSON.parse(storedUser) as { id: number }).id) : 0;
     if (!userId) return;
-    this.api.getUserRequests(userId).subscribe((requests) => this.requests.set(requests));
-    this.api.getGroups().subscribe((groups) => this.groups.set(groups));
+    this.api.getUserRequests(userId).subscribe({
+      next: (requests) => this.requests.set(requests),
+      error: (error) => this.message.set(error?.error?.message || 'Failed to load your requests.'),
+    });
+    this.api.getGroups().subscribe({
+      next: (groups) => this.groups.set(groups),
+      error: (error) => this.message.set(error?.error?.message || 'Failed to load groups.'),
+    });
   }
 
   countByStatus(status: RequestStatus): number { return this.requests().filter((request) => request.status === status).length; }

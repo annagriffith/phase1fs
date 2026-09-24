@@ -64,9 +64,9 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
               <div class="proposal-dialog">
                 <h2 id="proposal-title">{{ isProposalAdmin() ? 'Create Channel' : 'Propose Channel' }}</h2>
                 <label for="proposal-name">Channel name</label>
-                <input id="proposal-name" [(ngModel)]="proposalName" />
+                <input id="proposal-name" [(ngModel)]="proposalName" maxlength="80" required />
                 <label for="proposal-description">Description</label>
-                <textarea id="proposal-description" [(ngModel)]="proposalDescription"></textarea>
+                <textarea id="proposal-description" [(ngModel)]="proposalDescription" maxlength="500" required></textarea>
                 <p *ngIf="proposalError()" class="alert alert-error">{{ proposalError() }}</p>
                 <div class="proposal-actions">
                   <button type="button" class="btn-secondary" (click)="cancelProposal()">Cancel</button>
@@ -690,8 +690,9 @@ export class GroupsPage implements OnInit {
     const groupId = this.proposalGroupId();
     const name = this.proposalName.trim();
     if (!user || groupId === null) return;
-    if (!name) {
-      this.proposalError.set('Channel name is required.');
+    const description = this.proposalDescription.trim();
+    if (!name || !description) {
+      this.proposalError.set('Channel name and description are required.');
       return;
     }
 
@@ -701,7 +702,7 @@ export class GroupsPage implements OnInit {
     const isGroupAdmin = group.adminIds?.includes(user.id) || false;
 
     if (isGroupAdmin) {
-      this.api.createChannelDirect(groupId, user.id, { name, description: this.proposalDescription.trim() }).subscribe({
+      this.api.createChannelDirect(groupId, user.id, { name, description }).subscribe({
         next: () => {
           this.message.set('Channel created.');
           this.cancelProposal();
@@ -715,7 +716,7 @@ export class GroupsPage implements OnInit {
         error: (error) => { this.message.set(error?.error?.message || 'Failed to create channel.'); },
       });
     } else {
-      this.api.requestChannel(groupId, user.id, { name, description: this.proposalDescription.trim() }).subscribe({
+      this.api.requestChannel(groupId, user.id, { name, description }).subscribe({
         next: () => { this.message.set('Channel request submitted.'); this.cancelProposal(); },
         error: (error) => { this.message.set(error?.error?.message || 'Failed to submit channel request.'); },
       });
