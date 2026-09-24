@@ -15,8 +15,9 @@ import { Subscription } from 'rxjs';
     <main class="chat-shell" [style.--theme-color]="themeColor()">
       <div class="chat-workspace">
         <section class="room">
-          <header class="room-heading"><h1>{{ groupName() }}</h1><p># {{ channelName() }}</p></header>
+          <header class="room-heading"><div><span class="room-eyebrow">LIVE CHANNEL</span><h1>{{ groupName() }}</h1><p># {{ channelName() }}</p></div><span class="connection-dot" aria-label="Real-time chat connected"></span></header>
           <div class="messages" #messagesContainer>
+            <div *ngIf="messages().length === 0" class="empty-chat"><strong>No messages yet</strong><span>Start the conversation with your channel.</span></div>
             <p *ngFor="let message of messages()" [class.notification]="message.kind === 'notification'">
               <ng-container *ngIf="message.kind === 'message'; else notificationMessage">
                 <b>{{ message.senderName }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span>
@@ -43,7 +44,7 @@ import { Subscription } from 'rxjs';
             <button type="submit">Send</button>
           </form>
         </section>
-        <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users()">{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users().length }} users shown in this room</small></aside>
+        <aside class="members"><div class="members-heading"><h2>People here</h2><span>{{ users().length }}</span></div><p *ngFor="let user of users()"><span class="member-presence"></span>{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>Live channel members</small></aside>
       </div>
     </main>
     </app-authenticated-shell>
@@ -119,7 +120,13 @@ import { Subscription } from 'rxjs';
       padding: 16px 20px;
       border-bottom: 1px solid var(--grey-lighter);
       border-top: 4px solid var(--theme-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
     }
+
+    .room-eyebrow { display: block; color: var(--primary-orange); font-size: 10px; font-weight: 700; letter-spacing: .12em; }
+    .connection-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px var(--success-light); }
 
     .room-heading h1 {
       font-size: 18px;
@@ -141,12 +148,17 @@ import { Subscription } from 'rxjs';
       display: flex;
       flex-direction: column;
       gap: 12px;
+      min-height: 280px;
     }
+
+    .empty-chat { display: flex; flex: 1; min-height: 220px; align-items: center; justify-content: center; flex-direction: column; gap: 4px; color: var(--ink-soft); text-align: center; }
+    .empty-chat span { font-size: 12px; color: var(--grey); }
 
     .messages p {
       font-size: 14px;
       margin: 0;
       line-height: 1.4;
+      overflow-wrap: anywhere;
     }
 
     .message-time { margin-left: 8px; color: var(--grey); font-size: 11px; }
@@ -228,10 +240,19 @@ import { Subscription } from 'rxjs';
       font-weight: 600;
     }
 
+    .members-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .members-heading h2 { margin: 0; }
+    .members-heading span { min-width: 24px; padding: 2px 7px; border-radius: 12px; background: var(--orange-soft); color: var(--primary-orange); text-align: center; font-size: 11px; font-weight: 700; }
+
     .members p {
       font-size: 13px;
       margin: 0 0 8px 0;
+      display: flex;
+      align-items: center;
+      gap: 7px;
     }
+
+    .member-presence { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
 
     .members small {
       display: block;
@@ -260,6 +281,10 @@ import { Subscription } from 'rxjs';
         border-top: 1px solid var(--grey-lighter);
         order: 3;
       }
+      .room-heading { padding: 14px 16px; }
+      .composer { padding: 12px; gap: 8px; }
+      .composer .attach-button { font-size: 0; padding: 0 8px; }
+      .composer .attach-button::before { content: '+'; font-size: 22px; font-weight: 700; }
     }
   `],
 })

@@ -20,7 +20,7 @@ import { SessionService } from './services/session.service';
           <span>Better Chat</span>
         </a>
         <div class="topbar-tools">
-          <span class="user-avatar">{{ user?.firstName?.charAt(0) || 'U' }}</span>
+          <span class="user-avatar" aria-hidden="true">{{ user?.firstName?.charAt(0) || 'U' }}</span>
           <span class="user-info"><strong>{{ user?.firstName || 'User' }}</strong><span class="role-badge">{{ roleLabel }}</span></span>
         </div>
       </header>
@@ -28,12 +28,12 @@ import { SessionService } from './services/session.service';
         <nav class="sidebar" aria-label="Main navigation">
           <a class="sidebar-brand" routerLink="/dashboard"><span class="sidebar-brand-icon">B</span><span class="sidebar-brand-text">Better Chat</span></a>
           <div class="nav-list">
-            <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" class="nav-link"><span class="nav-icon">D</span>Dashboard</a>
-            <a routerLink="/groups" routerLinkActive="active" class="nav-link"><span class="nav-icon">G</span>Groups</a>
-            <a routerLink="/requests" routerLinkActive="active" class="nav-link"><span class="nav-icon">R</span>Requests</a>
-            <a routerLink="/profile" routerLinkActive="active" class="nav-link"><span class="nav-icon">S</span>Settings</a>
-            <a *ngIf="user?.role === 'superAdmin'" routerLink="/super-admin" routerLinkActive="active" class="nav-link"><span class="nav-icon">A</span>Super Admin<span *ngIf="pendingCount() > 0" class="pending-badge">{{ pendingCount() }}</span></a>
-            <a href="#" class="nav-link nav-link-logout" (click)="$event.preventDefault(); logout()"><span class="nav-icon">L</span>Logout</a>
+            <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" class="nav-link"><span class="nav-icon" aria-hidden="true">D</span><span>Dashboard</span></a>
+            <a routerLink="/groups" routerLinkActive="active" class="nav-link"><span class="nav-icon" aria-hidden="true">G</span><span>Groups</span></a>
+            <a routerLink="/requests" routerLinkActive="active" class="nav-link"><span class="nav-icon" aria-hidden="true">R</span><span>Requests</span></a>
+            <a routerLink="/profile" routerLinkActive="active" class="nav-link"><span class="nav-icon" aria-hidden="true">S</span><span>Profile</span></a>
+            <a *ngIf="user?.role === 'superAdmin'" routerLink="/super-admin" routerLinkActive="active" class="nav-link"><span class="nav-icon" aria-hidden="true">A</span><span>Super Admin</span><span *ngIf="pendingCount() > 0" class="pending-badge">{{ pendingCount() }}</span></a>
+            <button type="button" class="nav-link nav-link-logout" (click)="logout()"><span class="nav-icon" aria-hidden="true">L</span><span>Logout</span></button>
           </div>
         </nav>
         <section class="content"><div class="main-content"><ng-content /></div></section>
@@ -62,7 +62,7 @@ import { SessionService } from './services/session.service';
     .nav-link.active { border-left-color: var(--primary-orange); background: var(--orange-soft); color: var(--primary-orange); font-weight: 700; }
     .nav-icon { width: 18px; text-align: center; }
     .pending-badge { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary-orange); color: #fff; font-size: 11px; font-weight: 700; }
-    .nav-link-logout { margin-top: auto; border-top: 1px solid var(--grey-lighter); border-left: 0; border-radius: 0; padding-top: 16px; }
+    .nav-link-logout { width: 100%; margin-top: auto; border-top: 1px solid var(--grey-lighter); border-left: 0; border-radius: 0; padding-top: 16px; background: transparent; text-align: left; }
     .app-shell .content { flex: 1; min-width: 0; padding: 28px var(--content-padding); background: var(--bg-light); }
     .main-content { width: min(100%, var(--max-content-width)); margin: 0 auto; }
     @media (max-width: 768px) {
@@ -71,7 +71,7 @@ import { SessionService } from './services/session.service';
       .nav-list { flex-direction: row; gap: 2px; min-width: max-content; }
       .nav-link { border-left: 0; border-bottom: 3px solid transparent; white-space: nowrap; padding: 9px 12px; }
       .nav-link.active { border-bottom-color: var(--primary-orange); }
-      .nav-link-logout { margin-top: 0; border-top: 0; }
+      .nav-link-logout { width: auto; margin-top: 0; border-top: 0; }
       .workspace { flex-direction: column; }
       .app-shell .content { padding: 20px 14px; }
       .user-info { display: none; }

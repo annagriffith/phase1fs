@@ -37,8 +37,9 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
             </div>
 
             <div *ngIf="message()" class="dashboard-message">{{ message() }}</div>
+            <div *ngIf="loading()" class="loading-state" role="status">Loading your workspace...</div>
 
-            <div *ngIf="loggedInUser()?.role !== 'superAdmin'" class="section">
+            <div *ngIf="!loading() && loggedInUser()?.role !== 'superAdmin'" class="section">
               <h2>Your Groups</h2>
               <div class="group-list">
                 <div *ngIf="myGroups().length === 0" class="empty-state">
@@ -54,7 +55,7 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
               </div>
             </div>
 
-            <div *ngIf="loggedInUser()?.role !== 'superAdmin'" class="section">
+            <div *ngIf="!loading() && loggedInUser()?.role !== 'superAdmin'" class="section">
               <h2>Pending Requests</h2>
               <div *ngIf="pendingRequests().length === 0" class="empty-state">
                 <p>No pending requests</p>
@@ -71,13 +72,13 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
               <a class="section-action" routerLink="/requests">View requests</a>
             </div>
 
-            <section *ngIf="loggedInUser()?.role !== 'superAdmin'" class="community-banner">
+            <section *ngIf="!loading() && loggedInUser()?.role !== 'superAdmin'" class="community-banner">
               <div class="banner-icon" aria-hidden="true">i</div>
               <div><strong>Create a new community</strong><p>Can't find the right group? Submit a request to create a new one.</p></div>
               <a class="banner-action" routerLink="/request-group">Request New Group</a>
             </section>
 
-            <section *ngIf="loggedInUser()?.role === 'superAdmin'" class="admin-overview">
+            <section *ngIf="!loading() && loggedInUser()?.role === 'superAdmin'" class="admin-overview">
               <h2>Pending Actions</h2>
               <div class="pending-actions-list">
                 <div class="pending-actions-row">
@@ -98,7 +99,7 @@ type DashboardView = 'discover' | 'myGroups' | 'myRequests';
               </div>
             </section>
 
-            <section *ngIf="loggedInUser()?.role === 'superAdmin'" class="admin-overview">
+            <section *ngIf="!loading() && loggedInUser()?.role === 'superAdmin'" class="admin-overview">
               <h2>System overview</h2>
               <div class="admin-overview-grid">
                 <a routerLink="/super-admin"><strong>Users</strong><span>Manage system users and roles</span></a>
@@ -371,6 +372,8 @@ export class DashboardPage implements OnInit {
   loggedInUser = signal<Omit<User, 'password'> | null>(null);
   activeView: DashboardView = 'discover';
   message = signal('');
+  loading = signal(true);
+  private pendingLoads = 0;
   pendingGroupRequestCount = signal(0);
   pendingUserReportCount = signal(0);
   pendingDeletionRequestCount = signal(0);
@@ -419,13 +422,16 @@ export class DashboardPage implements OnInit {
   }
 
   loadDiscover(): void {
+    this.pendingLoads++;
     this.api.getGroups().subscribe({
       next: (groups) => {
         this.groups.set(groups);
       },
       error: () => {
         this.message.set('Failed to load groups.');
+        this.finishLoad();
       },
+      complete: () => this.finishLoad(),
     });
   }
 
@@ -434,13 +440,16 @@ export class DashboardPage implements OnInit {
       return;
     }
 
+    this.pendingLoads++;
     this.api.getMyGroups(this.loggedInUser()!.id).subscribe({
       next: (groups) => {
         this.myGroups.set(groups);
       },
       error: () => {
         this.message.set('Failed to load your groups.');
+        this.finishLoad();
       },
+      complete: () => this.finishLoad(),
     });
   }
 
@@ -449,14 +458,22 @@ export class DashboardPage implements OnInit {
       return;
     }
 
+    this.pendingLoads++;
     this.api.getUserRequests(this.loggedInUser()!.id).subscribe({
       next: (requests) => {
         this.myRequests.set(requests);
       },
       error: () => {
         this.message.set('Failed to load your requests.');
+        this.finishLoad();
       },
+      complete: () => this.finishLoad(),
     });
+  }
+
+  private finishLoad(): void {
+    this.pendingLoads = Math.max(0, this.pendingLoads - 1);
+    if (this.pendingLoads === 0) this.loading.set(false);
   }
 
   requestJoin(groupId: number): void {
