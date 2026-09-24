@@ -1,6 +1,8 @@
 const express = require('express');
 const cors = require('cors');
+const http = require('http');
 const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
+const { createChatSocketServer, initializeChatMessages } = require('./chat-socket');
 const {
   initializeMongoStore,
   readDataStore,
@@ -14,6 +16,7 @@ const {
 } = require('./mongo-store');
 
 const app = express();
+const httpServer = http.createServer(app);
 const PORT = 3000;
 
 app.use(cors());
@@ -1517,7 +1520,14 @@ async function startServer() {
   try {
     const database = await connectToMongoDB();
     await initializeMongoStore(database);
-    app.listen(PORT, () => {
+    await initializeChatMessages(database);
+    createChatSocketServer(httpServer, {
+      getDatabase: getMongoDatabase,
+      loadUsers,
+      loadGroups,
+      loadChannels,
+    });
+    httpServer.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);
     });
   } catch (error) {

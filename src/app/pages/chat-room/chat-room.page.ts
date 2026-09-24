@@ -1,9 +1,11 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
+import { ChatMessage, SocketService } from '../../services/socket.service';
+import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-chat-room-page',
@@ -14,10 +16,16 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       <div class="chat-workspace">
         <section class="room">
           <header class="room-heading"><h1>{{ groupName() }}</h1><p># {{ channelName() }}</p></header>
-          <div class="messages">
-            <p class="notification">You joined the room</p>
-            <p *ngFor="let message of messages()"><b>{{ message.author }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span><br />{{ message.text }}</p>
+          <div class="messages" #messagesContainer>
+            <p *ngFor="let message of messages()" [class.notification]="message.kind === 'notification'">
+              <ng-container *ngIf="message.kind === 'message'; else notificationMessage">
+                <b>{{ message.senderName }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span>
+                <small class="message-time">{{ message.createdAt | date:'shortTime' }}</small><br />{{ message.content }}
+              </ng-container>
+              <ng-template #notificationMessage>{{ message.content }}</ng-template>
+            </p>
           </div>
+          <p *ngIf="errorMessage()" class="chat-error">{{ errorMessage() }}</p>
           <form class="composer" (ngSubmit)="sendMessage()"><input name="message" [(ngModel)]="draftMessage" maxlength="1000" placeholder="Type a message..." /><button type="submit">Send</button></form>
         </section>
         <aside class="members"><h2>Users in this room</h2><p *ngFor="let user of users()">{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>{{ users().length }} users shown in this room</small></aside>
@@ -126,6 +134,10 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       line-height: 1.4;
     }
 
+    .message-time { margin-left: 8px; color: var(--grey); font-size: 11px; }
+
+    .chat-error { margin: 0; padding: 8px 20px; color: #7F1D1D; background: var(--danger-light); font-size: 12px; }
+
     .notification {
       color: var(--grey);
       font-style: italic;
@@ -229,45 +241,128 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
     }
   `],
 })
-export class ChatRoomPage implements OnInit {
+export class ChatRoomPage implements OnInit, OnDestroy {
   groupName = signal('Loading group...');
   channelName = signal('Loading channel...');
   themeColor = signal('#F97316');
   users = signal<{ id: number; firstName: string; isGroupAdmin: boolean }[]>([]);
-  messages = signal<{ author: string; text: string; isAdmin: boolean }[]>([]);
+  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; content: string; createdAt?: string; isAdmin?: boolean }[]>([]);
+  errorMessage = signal('');
   draftMessage = '';
+  private readonly subscriptions = new Subscription();
+  private currentGroupId = 0;
+  private currentChannelId = 0;
+  private currentUserId = 0;
+  @ViewChild('messagesContainer') private messagesContainer?: ElementRef<HTMLElement>;
 
-  constructor(private readonly api: ApiService, private readonly route: ActivatedRoute) {}
+  constructor(
+    private readonly api: ApiService,
+    private readonly route: ActivatedRoute,
+    private readonly socketService: SocketService,
+    private readonly cdr: ChangeDetectorRef
+  ) {}
 
   ngOnInit(): void {
-    this.route.paramMap.subscribe((params) => {
+    this.subscriptions.add(this.socketService.history$.subscribe((messages) => {
+      this.messages.set(messages.map((message) => this.toMessageEntry(message)));
+      this.errorMessage.set('');
+      this.cdr.detectChanges();
+      this.scrollToBottom();
+    }));
+    this.subscriptions.add(this.socketService.messages$.subscribe((message) => {
+      if (!this.isCurrentChannel(message)) return;
+      this.messages.update((current) => [...current, this.toMessageEntry(message)]);
+      this.cdr.detectChanges();
+      this.scrollToBottom();
+    }));
+    this.subscriptions.add(this.socketService.joined$.subscribe((event) => {
+      if (event.groupId === this.currentGroupId && event.channelId === this.currentChannelId) {
+        this.messages.update((current) => [...current, { kind: 'notification', content: `${event.userName} joined the channel` }]);
+        this.cdr.detectChanges();
+      }
+    }));
+    this.subscriptions.add(this.socketService.left$.subscribe((event) => {
+      if (event.groupId === this.currentGroupId && event.channelId === this.currentChannelId) {
+        this.messages.update((current) => [...current, { kind: 'notification', content: `${event.userName} left the channel` }]);
+        this.cdr.detectChanges();
+      }
+    }));
+    this.subscriptions.add(this.socketService.errors$.subscribe((error) => {
+      this.errorMessage.set(error.message);
+      this.cdr.detectChanges();
+    }));
+    this.subscriptions.add(this.route.paramMap.subscribe((params) => {
       const pathParts = window.location.pathname.split('/');
       const groupId = Number(params.get('groupId') || pathParts[2]);
       const channelId = Number(params.get('channelId') || pathParts[3]);
       const storedUser = localStorage.getItem('currentUser');
       const requesterId = storedUser ? Number((JSON.parse(storedUser) as { id: number }).id) : 0;
       if (!groupId || !channelId || !requesterId) return;
+      this.currentGroupId = groupId;
+      this.currentChannelId = channelId;
+      this.currentUserId = requesterId;
+      this.messages.set([]);
+      this.errorMessage.set('');
       this.api.getChannelDetails(groupId, channelId, requesterId).subscribe({
         next: (channel) => {
           this.groupName.set(channel.groupName);
           this.channelName.set(channel.name);
           this.themeColor.set(channel.themeColor || '#F97316');
           this.users.set(channel.users);
-          this.messages.set([{ author: 'System', text: `You joined ${channel.name}. ${channel.users.length} users are currently in this room.`, isAdmin: false }]);
+          this.socketService.connect(requesterId);
+          this.subscriptions.add(this.socketService.joinChannel(groupId, channelId).subscribe({
+            error: (error: { message?: string }) => {
+              this.errorMessage.set(error?.message || 'Unable to join this channel.');
+              this.cdr.detectChanges();
+            },
+          }));
         },
-        error: () => { this.groupName.set('This group is unavailable'); this.channelName.set('Access denied'); this.users.set([]); },
+        error: (error) => {
+          this.groupName.set('This group is unavailable');
+          this.channelName.set('Access denied');
+          this.users.set([]);
+          this.errorMessage.set(error?.error?.message || 'Unable to load this channel.');
+        },
       });
-    });
+    }));
   }
 
   sendMessage(): void {
     const text = this.draftMessage.trim();
     const storedUser = localStorage.getItem('currentUser');
-    if (!text || text.length > 1000 || !storedUser) return;
-    const user = JSON.parse(storedUser) as { id: number; firstName: string };
-    const isGroupAdmin = this.users().some((participant) => participant.id === user.id && participant.isGroupAdmin);
-    this.messages.update((messages) => [...messages, { author: user.firstName, text, isAdmin: isGroupAdmin }]);
+    if (!text || text.length > 1000 || !storedUser || !this.currentUserId) {
+      if (text.length > 1000) this.errorMessage.set('Messages must be 1000 characters or fewer.');
+      return;
+    }
+    this.socketService.sendMessage(text);
     this.draftMessage = '';
+  }
+
+  ngOnDestroy(): void {
+    this.socketService.leaveChannel();
+    this.socketService.disconnect();
+    this.subscriptions.unsubscribe();
+  }
+
+  private isCurrentChannel(message?: ChatMessage): boolean {
+    return !!message && message.groupId === this.currentGroupId && message.channelId === this.currentChannelId;
+  }
+
+  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; content: string; createdAt: string; isAdmin: boolean } {
+    return {
+      kind: 'message',
+      senderName: message.senderName,
+      content: message.content,
+      createdAt: message.createdAt,
+      isAdmin: this.users().some((user) => user.id === message.senderId && user.isGroupAdmin),
+    };
+  }
+
+  private scrollToBottom(): void {
+    setTimeout(() => {
+      const element = this.messagesContainer?.nativeElement;
+      if (element) element.scrollTop = element.scrollHeight;
+    });
   }
 }
 

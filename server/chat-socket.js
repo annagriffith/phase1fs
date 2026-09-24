@@ -1,0 +1,186 @@
+const { Server } = require('socket.io');
+
+const MAX_MESSAGE_LENGTH = 1000;
+const HISTORY_LIMIT = 100;
+
+function toId(value) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) ? parsed : NaN;
+}
+
+function roomName(groupId, channelId) {
+  return `channel:${groupId}:${channelId}`;
+}
+
+function sendSocketError(socket, callback, message, code = 'BAD_REQUEST') {
+  const error = { code, message };
+  if (typeof callback === 'function') {
+    callback({ ok: false, error });
+  }
+  socket.emit('socket-error', error);
+}
+
+function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups, loadChannels }) {
+  const io = new Server(httpServer, {
+    cors: {
+      origin: true,
+      credentials: true,
+    },
+  });
+
+  io.use((socket, next) => {
+    const userId = toId(socket.handshake.auth?.userId);
+    const user = loadUsers().find((candidate) => candidate.id === userId);
+    if (!user || user.banned) {
+      return next(new Error('Authentication required for chat.'));
+    }
+    socket.userId = user.id;
+    next();
+  });
+
+  io.on('connection', (socket) => {
+    let activeChannel = null;
+
+    const leaveActiveChannel = (broadcastEvent) => {
+      if (!activeChannel) return;
+      const previous = activeChannel;
+      socket.leave(previous.room);
+      if (broadcastEvent) {
+        socket.to(previous.room).emit('user-left', {
+          userId: socket.userId,
+          userName: previous.userName,
+          groupId: previous.groupId,
+          channelId: previous.channelId,
+        });
+      }
+      activeChannel = null;
+    };
+
+    socket.on('join-channel', async (payload = {}, callback) => {
+      const groupId = toId(payload.groupId);
+      const channelId = toId(payload.channelId);
+      const users = loadUsers();
+      const groups = loadGroups();
+      const channels = loadChannels();
+      const user = users.find((candidate) => candidate.id === socket.userId);
+      const group = groups.find((candidate) => candidate.id === groupId);
+      const channel = channels.find((candidate) => candidate.id === channelId && candidate.groupId === groupId);
+
+      if (Number.isNaN(groupId) || Number.isNaN(channelId)) {
+        return sendSocketError(socket, callback, 'Invalid group or channel.', 'INVALID_ID');
+      }
+      if (!user) {
+        return sendSocketError(socket, callback, 'User no longer exists.', 'UNAUTHORIZED');
+      }
+      if (!group || !channel) {
+        return sendSocketError(socket, callback, 'Channel not found.', 'NOT_FOUND');
+      }
+      if (user.banned || (group.bannedUserIds || []).includes(user.id)) {
+        return sendSocketError(socket, callback, 'You are not allowed to join this channel.', 'FORBIDDEN');
+      }
+      if (!(group.memberIds || []).includes(user.id) || !(channel.memberIds || []).includes(user.id)) {
+        return sendSocketError(socket, callback, 'You must be a channel member to join.', 'FORBIDDEN');
+      }
+
+      const nextRoom = roomName(groupId, channelId);
+      if (activeChannel?.room === nextRoom) {
+        if (typeof callback === 'function') callback({ ok: true, alreadyJoined: true });
+        return;
+      }
+
+      leaveActiveChannel(true);
+      socket.join(nextRoom);
+      activeChannel = {
+        room: nextRoom,
+        groupId,
+        channelId,
+        userName: `${user.firstName} ${user.lastName}`.trim(),
+      };
+
+      const messages = await getDatabase()
+        .collection('chatMessages')
+        .find({ groupId, channelId }, { projection: { _id: 0 } })
+        .sort({ createdAt: -1 })
+        .limit(HISTORY_LIMIT)
+        .toArray();
+      messages.reverse();
+
+      socket.emit('channel-history', messages);
+      socket.to(nextRoom).emit('user-joined', {
+        userId: user.id,
+        userName: activeChannel.userName,
+        groupId,
+        channelId,
+      });
+      if (typeof callback === 'function') callback({ ok: true, groupId, channelId });
+    });
+
+    socket.on('send-message', async (payload = {}, callback) => {
+      if (!activeChannel) {
+        return sendSocketError(socket, callback, 'Join a channel before sending messages.', 'NOT_IN_CHANNEL');
+      }
+
+      const content = typeof payload.content === 'string' ? payload.content.trim() : '';
+      const type = payload.type || 'text';
+      if (type !== 'text') {
+        return sendSocketError(socket, callback, 'Only text messages are supported in this step.', 'UNSUPPORTED_TYPE');
+      }
+      if (!content || content.length > MAX_MESSAGE_LENGTH) {
+        return sendSocketError(socket, callback, 'Message must be between 1 and 1000 characters.', 'INVALID_MESSAGE');
+      }
+
+      const users = loadUsers();
+      const groups = loadGroups();
+      const channels = loadChannels();
+      const user = users.find((candidate) => candidate.id === socket.userId);
+      const group = groups.find((candidate) => candidate.id === activeChannel.groupId);
+      const channel = channels.find((candidate) => candidate.id === activeChannel.channelId && candidate.groupId === activeChannel.groupId);
+      if (!user || !group || !channel || user.banned || (group.bannedUserIds || []).includes(user.id) || !(group.memberIds || []).includes(user.id) || !(channel.memberIds || []).includes(user.id)) {
+        return sendSocketError(socket, callback, 'You are no longer authorized for this channel.', 'FORBIDDEN');
+      }
+
+      const collection = getDatabase().collection('chatMessages');
+      const latest = await collection.findOne({}, { sort: { id: -1 }, projection: { id: 1 } });
+      const message = {
+        id: Number(latest?.id || 0) + 1,
+        groupId: activeChannel.groupId,
+        channelId: activeChannel.channelId,
+        senderId: user.id,
+        senderName: `${user.firstName} ${user.lastName}`.trim(),
+        type: 'text',
+        content,
+        createdAt: new Date().toISOString(),
+      };
+
+      await collection.insertOne(message);
+      const publicMessage = { ...message };
+      delete publicMessage._id;
+      io.to(activeChannel.room).emit('chat-message', publicMessage);
+      if (typeof callback === 'function') callback({ ok: true, message: publicMessage });
+    });
+
+    socket.on('leave-channel', (callback) => {
+      leaveActiveChannel(true);
+      if (typeof callback === 'function') callback({ ok: true });
+    });
+
+    socket.on('disconnect', () => {
+      leaveActiveChannel(true);
+    });
+  });
+
+  return io;
+}
+
+async function initializeChatMessages(database) {
+  await Promise.all([
+    database.collection('chatMessages').createIndex({ id: 1 }, { unique: true }),
+    database.collection('chatMessages').createIndex({ groupId: 1, channelId: 1, createdAt: 1 }),
+  ]);
+}
+
+module.exports = {
+  createChatSocketServer,
+  initializeChatMessages,
+  roomName,
+};
