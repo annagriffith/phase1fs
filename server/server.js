@@ -1,59 +1,30 @@
 const express = require('express');
 const cors = require('cors');
-const fs = require('fs');
-const path = require('path');
-const { connectToMongoDB } = require('./mongodb');
+const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
+const {
+  initializeMongoStore,
+  readDataStore,
+  saveDataStore,
+  saveUsers: persistUsers,
+  saveGroups: persistGroups,
+  saveChannels: persistChannels,
+  saveRequests: persistRequests,
+  saveAuditLogs: persistAuditLogs,
+  flushMongoWrites,
+} = require('./mongo-store');
 
 const app = express();
 const PORT = 3000;
 
-const DATA_DIR = path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'data.json');
-
 app.use(cors());
 app.use(express.json());
-
-function readJson(filePath, fallbackValue) {
-  if (!fs.existsSync(filePath)) {
-    return fallbackValue;
-  }
-
-  try {
-    const raw = fs.readFileSync(filePath, 'utf8');
-    return JSON.parse(raw);
-  } catch {
-    return fallbackValue;
-  }
-}
-
-function writeJson(filePath, value) {
-  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-}
-
-function readDataStore() {
-  const data = readJson(DATA_FILE, {});
-  return {
-    users: Array.isArray(data.users) ? data.users : [],
-    groups: Array.isArray(data.groups) ? data.groups : [],
-    channels: Array.isArray(data.channels) ? data.channels : [],
-    requests: Array.isArray(data.requests) ? data.requests : [],
-    auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : [],
-    bannedEmails: Array.isArray(data.bannedEmails) ? data.bannedEmails : [],
-  };
-}
-
-function writeDataStore(data) {
-  writeJson(DATA_FILE, data);
-}
 
 function loadUsers() {
   return readDataStore().users;
 }
 
 function saveUsers(users) {
-  const data = readDataStore();
-  data.users = users;
-  writeDataStore(data);
+  return persistUsers(getMongoDatabase(), users);
 }
 
 function loadGroups() {
@@ -61,9 +32,7 @@ function loadGroups() {
 }
 
 function saveGroups(groups) {
-  const data = readDataStore();
-  data.groups = groups;
-  writeDataStore(data);
+  return persistGroups(getMongoDatabase(), groups);
 }
 
 function loadChannels() {
@@ -71,9 +40,7 @@ function loadChannels() {
 }
 
 function saveChannels(channels) {
-  const data = readDataStore();
-  data.channels = channels;
-  writeDataStore(data);
+  return persistChannels(getMongoDatabase(), channels);
 }
 
 function loadRequests() {
@@ -81,9 +48,7 @@ function loadRequests() {
 }
 
 function saveRequests(requests) {
-  const data = readDataStore();
-  data.requests = requests;
-  writeDataStore(data);
+  return persistRequests(getMongoDatabase(), requests);
 }
 
 function loadAuditLogs() {
@@ -91,9 +56,11 @@ function loadAuditLogs() {
 }
 
 function saveAuditLogs(auditLogs) {
-  const data = readDataStore();
-  data.auditLogs = auditLogs;
-  writeDataStore(data);
+  return persistAuditLogs(getMongoDatabase(), auditLogs);
+}
+
+function writeDataStore(data) {
+  return saveDataStore(getMongoDatabase(), data);
 }
 
 function nextId(items) {
@@ -146,6 +113,23 @@ function addAuditLog(action, actorUserId, targetType, targetId, details) {
   });
   saveAuditLogs(auditLogs);
 }
+
+app.use((req, res, next) => {
+  const sendJson = res.json.bind(res);
+  res.json = (body) => {
+    flushMongoWrites()
+      .then(() => sendJson(body))
+      .catch((error) => {
+        console.error(`[database] ${error.message}`);
+        if (!res.headersSent) {
+          res.status(500);
+          sendJson({ message: 'Database operation failed.' });
+        }
+      });
+    return res;
+  };
+  next();
+});
 
 app.get('/api/test', (req, res) => {
   res.json({
@@ -1499,7 +1483,8 @@ app.get('/api/admin/banned-emails', (req, res) => {
 
 async function startServer() {
   try {
-    await connectToMongoDB();
+    const database = await connectToMongoDB();
+    await initializeMongoStore(database);
     app.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);
     });
