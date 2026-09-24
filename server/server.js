@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
+const { connectToMongoDB } = require('./mongodb');
 
 const app = express();
 const PORT = 3000;
@@ -1496,6 +1497,16 @@ app.get('/api/admin/banned-emails', (req, res) => {
   return res.json(readDataStore().bannedEmails);
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-});
+async function startServer() {
+  try {
+    await connectToMongoDB();
+    app.listen(PORT, () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  } catch (error) {
+    console.error(`[startup] ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+startServer();
