@@ -20,6 +20,15 @@ function sendSocketError(socket, callback, message, code = 'BAD_REQUEST') {
   socket.emit('socket-error', error);
 }
 
+async function runSocketHandler(socket, callback, handler) {
+  try {
+    await handler();
+  } catch (error) {
+    console.error(`[socket] ${error.message}`);
+    sendSocketError(socket, callback, 'A chat operation failed. Please try again.', 'SERVER_ERROR');
+  }
+}
+
 function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups, loadChannels }) {
   const io = new Server(httpServer, {
     cors: {
@@ -56,7 +65,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
       activeChannel = null;
     };
 
-    socket.on('join-channel', async (payload = {}, callback) => {
+    socket.on('join-channel', (payload = {}, callback) => runSocketHandler(socket, callback, async () => {
       const groupId = toId(payload.groupId);
       const channelId = toId(payload.channelId);
       const users = loadUsers();
@@ -113,9 +122,9 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         channelId,
       });
       if (typeof callback === 'function') callback({ ok: true, groupId, channelId });
-    });
+    }));
 
-    socket.on('send-message', async (payload = {}, callback) => {
+    socket.on('send-message', (payload = {}, callback) => runSocketHandler(socket, callback, async () => {
       if (!activeChannel) {
         return sendSocketError(socket, callback, 'Join a channel before sending messages.', 'NOT_IN_CHANNEL');
       }
@@ -157,7 +166,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
       delete publicMessage._id;
       io.to(activeChannel.room).emit('chat-message', publicMessage);
       if (typeof callback === 'function') callback({ ok: true, message: publicMessage });
-    });
+    }));
 
     socket.on('leave-channel', (callback) => {
       leaveActiveChannel(true);

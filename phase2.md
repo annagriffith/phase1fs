@@ -1,0 +1,519 @@
+# Better Chat - Phase 2
+
+## Table of Contents
+
+1. [Project Overview](#1-project-overview)
+2. [Technology Stack](#2-technology-stack)
+3. [Architecture](#3-architecture)
+4. [Angular Architecture](#4-angular-architecture)
+5. [Roles and Permissions](#5-roles-and-permissions)
+6. [MongoDB Data Structures](#6-mongodb-data-structures)
+7. [REST API](#7-rest-api)
+8. [Socket.IO API](#8-socketio-api)
+9. [Image Support](#9-image-support)
+10. [Validation and Error Handling](#10-validation-and-error-handling)
+11. [Authentication and Authorization](#11-authentication-and-authorization)
+12. [Real-Time Chat Workflow](#12-real-time-chat-workflow)
+13. [Testing](#13-testing)
+14. [Installation and Running](#14-installation-and-running)
+15. [Phase 2 Functional Requirements](#15-phase-2-functional-requirements)
+16. [Current Screens and Storyboards](#16-current-screens-and-storyboards)
+17. [Phase 1 to Phase 2](#17-phase-1-to-phase-2)
+18. [Security and Design Considerations](#18-security-and-design-considerations)
+19. [Known Limitations](#19-known-limitations)
+
+## 1. Project Overview
+
+Better Chat is a campus-style community and channel chat application for the 3813ICT Full Stack Development assessment. Phase 2 continues the existing Phase 1 Angular and Express application. It does not create a separate application or replace the existing group, moderation, request, and administration workflows.
+
+Users can register, log in, maintain a profile, discover groups, request membership, access channels, and participate in real-time text and image chat. Group-specific administrators manage membership, requests, channels, and moderation. The Super Admin reviews system-level requests and audit information.
+
+Phase 1 provided the Angular application, REST API, role rules, group workflows, and JSON persistence. Phase 2 migrated normal persistence to MongoDB, added validation and safer errors, added Socket.IO rooms and persistent messages, added image messages, improved the Angular UI, and added automated tests.
+
+## 2. Technology Stack
+
+Versions below are taken from `package.json`.
+
+| Technology | Version or source | Use |
+| --- | --- | --- |
+| Angular | `^22.0.0` | Standalone frontend application |
+| TypeScript | `~6.0.2` | Angular source language |
+| Express | `^5.2.1` | REST API and controlled image route |
+| Node.js | Runtime; tested with the local Node installation | Backend runtime and test runner |
+| MongoDB driver | `^7.6.0` | Official Node.js driver for database access |
+| MongoDB | Local server at `mongodb://localhost:27017` | Persistent application data |
+| Socket.IO | `^4.8.3` | Real-time server rooms and events |
+| socket.io-client | `^4.8.3` | Angular real-time client |
+| Multer | `^2.4.0` | Multipart image upload parsing |
+| dotenv | `^18.0.3` | Optional `.env` configuration |
+| Vitest | `^4.1.11` | Angular test runner through the Angular unit-test builder |
+| Playwright | `^1.63.0` | End-to-end browser testing |
+
+MongoDB access uses the official `mongodb` package. Mongoose is not used.
+
+## 3. Architecture
+
+```text
++-----------------------+
+| Angular 22 client     |
+| Pages, services,      |
+| guards and signals    |
++-----------+-----------+
+            |
+            | REST HTTP and Socket.IO
+            v
++-----------------------+
+| Node.js + Express     |
+| REST routes, upload   |
+| validation and auth   |
++-----------+-----------+
+            |
+            v
++-----------------------+       +-------------------------+
+| MongoDB betterchat   |       | server/uploads/        |
+| users, groups,       |       | generated image files  |
+| requests, messages  |       +-------------------------+
++-----------------------+
+```
+
+Angular uses `ApiService` for REST calls and `SocketService` for Socket.IO. Express keeps the Phase 1 endpoint paths and response shapes where practical. MongoDB stores application records and image metadata. Uploaded image bytes remain in the controlled `server/uploads/` directory; only their generated URL and metadata are stored in MongoDB.
+
+The server starts one HTTP server. Express handles REST and static `/uploads/...` requests, while Socket.IO is attached to the same HTTP server and uses channel rooms named `channel:<groupId>:<channelId>`.
+
+## 4. Angular Architecture
+
+The Angular application uses standalone components and route configuration in `src/app/app.routes.ts`.
+
+| Component or service | File | Responsibility |
+| --- | --- | --- |
+| LoginPage | `src/app/pages/login/login.page.ts` | Login form, client validation, session creation, error display |
+| RegisterPage | `src/app/pages/register/register.page.ts` | Registration form and client validation |
+| DashboardPage | `src/app/pages/dashboard.page.ts` | User landing page, groups, request summaries, admin overview |
+| GroupsPage | `src/app/pages/groups/groups.page.ts` | Search groups, membership state, join requests, channel proposals |
+| GroupOverviewPage | `src/app/pages/group-overview/group-overview.page.ts` | Group details, channels, reports, ban requests |
+| RequestGroupPage | `src/app/pages/request-group.page.ts` | New group request form |
+| RequestsPage | `src/app/pages/requests.page.ts` | Current user's request history and filtering |
+| ProfilePage | `src/app/pages/profile/profile.page.ts` | Private profile display and update |
+| GroupAdminPage | `src/app/pages/group-admin.page.ts` | Group settings, members, requests, moderation, channels |
+| AdminGroupRequestsPage | `src/app/pages/admin-group-requests.page.ts` | Super Admin group-request review |
+| SuperAdminPage | `src/app/pages/super-admin/super-admin.page.ts` | Users, reports, deletion workflows, audit log |
+| ChatRoomPage | `src/app/pages/chat-room/chat-room.page.ts` | Real-time text/image history, composer, presence notifications |
+| AuthenticatedShellComponent | `src/app/authenticated-shell.component.ts` | Shared authenticated navigation and role-aware links |
+| ApiService | `src/app/services/api.service.ts` | HTTP API methods and requester headers |
+| SessionService | `src/app/services/session.service.ts` | `currentUser` localStorage session handling |
+| SocketService | `src/app/services/socket.service.ts` | Socket connection, room actions, observables, listener cleanup |
+| authGuard | `src/app/auth.guard.ts` | Requires a local current user |
+| roleGuard | `src/app/auth.guard.ts` | Checks required route roles |
+| groupAdminGuard | `src/app/auth.guard.ts` | Checks group-specific `adminIds` through the API |
+
+Signals are used for page state such as messages, groups, errors, loading, and pending counts. `computed` is used for derived dashboard/group state. The chat page uses `Subscription` cleanup in `ngOnDestroy` and disconnects its socket when leaving.
+
+### Routes
+
+| Route | Component | Guards |
+| --- | --- | --- |
+| `/` | Redirect to `/login` | None |
+| `/login` | LoginPage | None |
+| `/register` | RegisterPage | None |
+| `/dashboard` | DashboardPage | `authGuard` |
+| `/profile` | ProfilePage | `authGuard` |
+| `/groups` | GroupsPage | `authGuard` |
+| `/groups/:groupId` | GroupOverviewPage | `authGuard` |
+| `/request-group` | RequestGroupPage | `authGuard` |
+| `/requests` | RequestsPage | `authGuard` |
+| `/group-admin/:groupId` | GroupAdminPage | `authGuard`, `groupAdminGuard` |
+| `/admin/group-requests` | AdminGroupRequestsPage | `authGuard`, `roleGuard` (`superAdmin`) |
+| `/super-admin` | SuperAdminPage | `authGuard`, `roleGuard` (`superAdmin`) |
+| `/chat-room/:groupId/:channelId` | ChatRoomPage | `authGuard` |
+| `**` | Redirect to `/login` | None |
+
+## 5. Roles and Permissions
+
+- **Regular User:** Can register, log in, edit their own profile, browse groups, request membership, request groups, propose channels, report eligible members, submit ban/account-deletion requests where allowed, and access authorized channels.
+- **Group Admin:** Not a global role. A user is a Group Admin only when their ID appears in that group's `adminIds`. They can manage that group's members, settings, requests, channels, reports, and bans.
+- **Super Admin:** The global user whose `role` is `superAdmin`. Super Admin routes review group creation, account deletion, group deletion, user reports, users, banned emails, and audit logs.
+
+Important rules include:
+
+- A user must be a member of a group/channel to access its protected details or chat.
+- A group minimum age is checked before a join request can succeed and again before approval.
+- A banned group user cannot rejoin that group.
+- Group admins can promote and demote admins in their own group.
+- The final group admin cannot be removed or demoted.
+- A requester cannot approve their own relevant channel or moderation request where the existing workflow prohibits it.
+- Group and account deletion are request-based workflows requiring the appropriate administrator.
+- Backend authorization is enforced independently of Angular guards.
+
+## 6. MongoDB Data Structures
+
+The database name defaults to `betterchat`, configurable with `MONGODB_DB`. Startup initializes these collections in `server/mongo-store.js` and `server/chat-socket.js`.
+
+### `users`
+
+Purpose: user accounts and authentication/profile data.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | number | Preserved Phase 1 numeric ID; unique |
+| `email` | string | Lowercase login email; unique |
+| `password` | string | Current Phase 1-compatible password value |
+| `firstName`, `lastName` | string | Profile/display fields |
+| `age` | number | Age restriction input |
+| `role` | string | `user` or `superAdmin` |
+| `banned` | boolean | Global banned flag |
+
+Indexes: unique `id`, unique `email`.
+
+### `groups`
+
+Purpose: group settings and relationships.
+
+Fields include numeric `id`, `name`, `description`, `minimumAge`, `themeColor`, `memberIds`, `adminIds`, `channelIds`, and `bannedUserIds`. Relationship arrays contain numeric user or channel IDs. Index: unique `id`.
+
+### `channels`
+
+Purpose: channels belonging to groups.
+
+Fields include numeric `id`, numeric `groupId`, `name`, `description`, and numeric `memberIds`. Indexes: unique `id`, `groupId`.
+
+### `requests`
+
+Purpose: approval workflows.
+
+`type` values currently include `createGroup`, `joinGroup`, `createChannel`, `banMember`, `userReport`, `deleteUser`, and `deleteGroup`. Other fields are conditional, including `requesterId`, `groupId`, `targetUserId`, `proposedName`, `description`, `reason`, `message`, `status`, review fields, and timestamps. Indexes: unique `id`, and `{ type, status, groupId }`.
+
+### `auditLogs`
+
+Purpose: history of important profile, group, channel, membership, moderation, and deletion actions.
+
+Fields include numeric `id`, `action`, `actorUserId`, `targetType`, `targetId`, `details`, and ISO `createdAt`. Indexes: unique `id`, `createdAt` descending.
+
+### `bannedEmails`
+
+Purpose: prevents permanently deleted account emails from being registered again.
+
+Each document contains `{ "email": "blocked@example.test" }`. Index: unique `email`.
+
+### `chatMessages`
+
+Purpose: persistent text and image message metadata.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | number | Numeric message ID; unique |
+| `groupId`, `channelId` | number | Numeric relationship IDs |
+| `senderId` | number | User ID from server-side session/socket auth |
+| `senderName` | string | Server-derived display name |
+| `type` | string | `text` or `image` |
+| `content` | string | Text content or image URL |
+| `imageUrl` | string | Present for image messages |
+| `caption` | string | Optional image caption |
+| `mimeType` | string | Present for image messages |
+| `createdAt` | string | ISO timestamp |
+
+Indexes: unique `id`, and `{ groupId, channelId, createdAt }` for channel history.
+
+Representative image document:
+
+```json
+{
+  "id": 42,
+  "groupId": 10,
+  "channelId": 10,
+  "senderId": 3,
+  "senderName": "Example Member",
+  "type": "image",
+  "content": "/uploads/generated-file.png",
+  "imageUrl": "/uploads/generated-file.png",
+  "caption": "Example image",
+  "mimeType": "image/png",
+  "createdAt": "2026-09-24T00:00:00.000Z"
+}
+```
+
+## 7. REST API
+
+Protected requests identify the current user with the `x-user-id` header. Some existing methods also send `requesterId` in the body; the server rejects mismatched header/body identities. Passwords are omitted from user responses.
+
+### Endpoint inventory
+
+| Method | Endpoint | Authentication/role | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/test` | Public | Health check |
+| POST | `/api/login` | Public | Log in |
+| POST | `/api/register` | Public | Register a regular user |
+| GET | `/api/users/:userId/profile` | Same user | Read private profile |
+| PUT | `/api/users/:userId/profile` | Same user | Update private profile |
+| GET | `/api/groups` | Public | List groups |
+| POST | `/api/groups` | Public; returns 405 | Direct group creation is disabled |
+| DELETE | `/api/groups/:groupId/members/:userId` | Group Admin | Remove group member |
+| GET | `/api/groups/my/:userId` | Same user | List user's groups |
+| GET | `/api/groups/:groupId` | Member, Group Admin, or Super Admin | Group details |
+| POST | `/api/groups/:groupId/join-request` | Authenticated user | Request group membership |
+| GET | `/api/requests/user/:userId` | Same user | User request history |
+| GET | `/api/groups/:groupId/join-requests` | Group Admin | Pending join requests |
+| POST | `/api/groups/:groupId/join-requests/:requestId/approve` | Group Admin | Approve join request |
+| POST | `/api/groups/:groupId/join-requests/:requestId/reject` | Group Admin | Reject join request |
+| POST | `/api/requests/group` | Authenticated user | Submit group creation request |
+| GET | `/api/admin/group-requests` | Super Admin | List pending group requests |
+| POST | `/api/admin/group-requests/:requestId/approve` | Super Admin | Approve group request and create group |
+| POST | `/api/admin/group-requests/:requestId/reject` | Super Admin | Reject group request |
+| PUT | `/api/groups/:groupId` | Group Admin | Update group settings |
+| POST | `/api/groups/:groupId/admins/:userId/promote` | Group Admin | Promote member |
+| POST | `/api/groups/:groupId/admins/:userId/demote` | Group Admin | Demote admin, unless final admin |
+| GET | `/api/groups/:groupId/channels` | Group member | List group channels |
+| GET | `/api/groups/:groupId/channels/:channelId` | Channel member | Channel details and users |
+| POST | `/api/groups/:groupId/channel-requests` | Group member | Propose a channel |
+| GET | `/api/groups/:groupId/channel-requests` | Group Admin | List channel proposals |
+| POST | `/api/groups/:groupId/channel-requests/:requestId/approve` | Group Admin | Approve channel proposal |
+| POST | `/api/groups/:groupId/channel-requests/:requestId/reject` | Group Admin | Reject channel proposal |
+| POST | `/api/groups/:groupId/channels` | Group Admin | Create channel directly |
+| PUT | `/api/groups/:groupId/channels/:channelId` | Group Admin | Edit channel |
+| DELETE | `/api/groups/:groupId/channels/:channelId` | Group Admin | Delete channel |
+| POST | `/api/groups/:groupId/channels/:channelId/members/:userId` | Group Admin | Add channel member |
+| DELETE | `/api/groups/:groupId/channels/:channelId/members/:userId` | Group Admin | Remove channel member |
+| POST | `/api/groups/:groupId/ban-requests` | Group member | Submit ban request |
+| GET | `/api/groups/:groupId/ban-requests` | Group Admin | List pending ban requests |
+| POST | `/api/groups/:groupId/ban-requests/:requestId/approve` | Group Admin | Approve permanent group ban |
+| POST | `/api/groups/:groupId/ban-requests/:requestId/reject` | Group Admin | Reject ban request |
+| POST | `/api/groups/:groupId/reports` | Group member | Report another member |
+| GET | `/api/groups/:groupId/reports` | Group Admin | List group reports |
+| POST | `/api/groups/:groupId/reports/:requestId/approve` | Group Admin | Approve group report |
+| POST | `/api/groups/:groupId/reports/:requestId/reject` | Group Admin | Reject group report |
+| GET | `/api/admin/user-reports` | Super Admin | List system-level reports |
+| POST | `/api/admin/user-reports/:requestId/review` | Super Admin | Review report |
+| POST | `/api/groups/:groupId/delete-user-requests` | Group Admin | Request account deletion |
+| GET | `/api/admin/delete-user-requests` | Super Admin | List account deletion requests |
+| POST | `/api/admin/delete-user-requests/:requestId/approve` | Super Admin | Approve account deletion |
+| POST | `/api/admin/delete-user-requests/:requestId/reject` | Super Admin | Reject account deletion |
+| POST | `/api/groups/:groupId/delete-requests` | Group Admin | Request group deletion |
+| GET | `/api/admin/delete-group-requests` | Super Admin | List group deletion requests |
+| POST | `/api/admin/delete-group-requests/:requestId/approve` | Super Admin | Approve group deletion |
+| POST | `/api/admin/delete-group-requests/:requestId/reject` | Super Admin | Reject group deletion |
+| GET | `/api/admin/users` | Super Admin | List users and memberships |
+| GET | `/api/admin/audit-logs` | Super Admin | List audit logs |
+| GET | `/api/admin/banned-emails` | Super Admin | List blocked emails |
+| POST | `/api/chat/images` | Authorized channel member | Upload and broadcast an image message |
+| GET | `/uploads/:generatedFilename` | Public static file route | Serve a generated uploaded image |
+
+### Request and response conventions
+
+JSON mutation bodies use the fields shown by the route purpose. Group requests use `proposedName`, `description`, `minimumAge`, `themeColor`, and optional `message`. Channel mutations use `name` and `description`. Moderation/rejection requests use `reason` or `rejectionReason` as appropriate. The image endpoint uses multipart fields `image`, `groupId`, `channelId`, and optional `caption`.
+
+Normal success responses are `200`; creation responses are commonly `201`. Common errors are:
+
+- `400`: invalid IDs, blank/oversized fields, invalid age, invalid color, unsupported image, or malformed request.
+- `401`: requester/authentication is missing.
+- `403`: the user is authenticated but not permitted.
+- `404`: group, channel, user, request, or endpoint is missing.
+- `409`: duplicate email, duplicate pending request, or already-reviewed request.
+- `413`: image exceeds 5 MB.
+- `500`: unexpected server/database failure; the browser receives a safe message.
+
+Examples include `Email is already registered.`, `User is below the minimum age for this group.`, `Group Admin access required.`, `The final group admin cannot be demoted.`, and `Image must be smaller than 5 MB.`
+
+## 8. Socket.IO API
+
+Socket.IO is attached to the same HTTP server as Express. The room format is `channel:<groupId>:<channelId>`.
+
+| Event | Direction | Payload | Purpose |
+| --- | --- | --- | --- |
+| `connect` | Client event | None | Socket.IO connection established |
+| `connect_error` | Server/client library to Angular | Error | Connection/authentication failure |
+| `join-channel` | Client -> Server | `{ groupId, channelId }` plus acknowledgement | Authorize and join a channel room; return history |
+| `channel-history` | Server -> Client | Array of message documents | Latest 100 messages in chronological order |
+| `user-joined` | Server -> Room | `{ userId, userName, groupId, channelId }` | Notify existing room members |
+| `send-message` | Client -> Server | `{ type: "text", content }` plus acknowledgement | Validate, persist, and broadcast text |
+| `chat-message` | Server -> Room | Text or image message document | Deliver a completed message to room members |
+| `leave-channel` | Client -> Server | Optional acknowledgement | Leave active room and notify others |
+| `user-left` | Server -> Room | `{ userId, userName, groupId, channelId }` | Notify room members of leave/disconnect |
+| `socket-error` | Server -> Client | `{ code, message }` | User-friendly socket error |
+| `disconnect` | Socket lifecycle | None | Server handles leave notification |
+
+The server authenticates the socket using `socket.handshake.auth.userId`, then verifies group/channel membership and group bans before joining. Text messages are validated and stored before `chat-message` is emitted. Image messages are uploaded through REST, stored, and emitted through the same `chat-message` room event. Users in unrelated rooms do not receive the event.
+
+## 9. Image Support
+
+1. Angular validates the selected file type and 5 MB size limit.
+2. `ApiService.uploadChatImage` sends multipart form data to `POST /api/chat/images`.
+3. Multer writes a temporary generated UUID filename under `server/uploads/`.
+4. The server checks the actual file signature for JPEG, PNG, GIF, or WebP rather than trusting the browser MIME type alone.
+5. The server verifies user, group, channel, membership, and ban rules.
+6. The file is renamed to a generated UUID with the detected safe extension.
+7. MongoDB stores an `image` message document with the generated `/uploads/...` URL and metadata.
+8. Socket.IO broadcasts the completed message to the existing channel room.
+9. Angular renders the image with bounded dimensions, alt text, caption support, and an unavailable-image fallback.
+
+The upload route exposes only `/uploads`, not the whole server directory. Failed uploads are deleted where practical. Runtime upload files are ignored by Git.
+
+## 10. Validation and Error Handling
+
+### Client-side
+
+Angular checks registration, login, profile, group, channel, moderation, chat, and image fields before requests. Examples include email presence/shape, ages from 1 to 120, passwords from 8 to 128 characters, non-blank names/descriptions, 1000-character text messages, 500-character reasons/captions, and supported image types under 5 MB.
+
+### Server-side
+
+Express remains authoritative. It trims and bounds text, validates email, age, colors, IDs, request reasons, channel/group fields, and image signatures. It rechecks authorization from MongoDB-backed state rather than trusting frontend role or identity values. Unexpected failures are logged server-side while safe JSON messages are returned.
+
+## 11. Authentication and Authorization
+
+Login remains the Phase 1-compatible email/password flow. Successful login returns a password-omitted user object, which `SessionService` stores as `currentUser` in localStorage. There are no JWT, OAuth, Firebase, or Passport tokens in this implementation.
+
+Angular guards improve navigation UX, but Express checks every sensitive operation. The backend derives the requester from `x-user-id` and rejects mismatched body/header identities. Group Admin authority comes from the requested group's `adminIds`; Super Admin authority comes from the stored user's `role`.
+
+## 12. Real-Time Chat Workflow
+
+```text
+User types text
+  -> ChatRoomPage
+  -> SocketService
+  -> Socket.IO server
+  -> authorization and validation
+  -> chatMessages insert in MongoDB
+  -> channel room broadcast
+  -> other authorized users receive chat-message
+```
+
+When a user joins, the server checks access, joins the room, queries up to 100 messages from MongoDB, reverses them into chronological order, and emits `channel-history`. This history remains after Node restarts because message documents are persisted in MongoDB. Image messages follow the REST upload flow before using the same room broadcast.
+
+## 13. Testing
+
+| Test area | Test file | What is tested |
+| --- | --- | --- |
+| Angular frontend | `src/app/app.spec.ts` | App shell and router outlet |
+| Session service | `src/app/services/session.service.spec.ts` | Session storage and malformed-session cleanup |
+| Guards | `src/app/auth.guard.spec.ts` | Authentication and role redirects |
+| Registration validation | `src/app/pages/register/register.page.spec.ts` | Age and password validation messages |
+| Backend REST/MongoDB | `test/backend.test.js` | Registration, login, profile, authorization, age, bans, requests, audit persistence |
+| Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
+| Socket.IO | `test/backend.test.js` | Room join, authorization, message delivery, isolation, persistence, presence |
+| E2E | `test/e2e.test.js` | Login, protected route, group navigation, chat, failed login |
+
+Commands actually configured in `package.json`:
+
+```powershell
+npm test
+npm run test:frontend
+npm run test:backend
+npm run test:e2e
+npm run test:all
+npm run build
+```
+
+Backend and E2E suites use `betterchat_test`, seed deterministic records, and drop only that test database during teardown. The latest verified results were 9 frontend tests, 8 backend tests, and 2 E2E tests passing.
+
+## 14. Installation and Running
+
+### Prerequisites
+
+- Node.js and npm.
+- MongoDB running at `mongodb://localhost:27017`.
+
+### Install and configure
+
+```powershell
+npm install
+```
+
+Optional `.env` values are:
+
+```text
+MONGODB_URI=mongodb://localhost:27017
+MONGODB_DB=betterchat
+```
+
+The repository provides `.env.example`; `.env` is ignored by Git.
+
+### Migrate Phase 1 data
+
+The original JSON file remains at `server/data/data.json` as a backup/reference. To import it into MongoDB once or refresh development records:
+
+```powershell
+npm run migrate
+```
+
+The migration preserves numeric IDs and is designed to be rerunnable without duplicating records.
+
+### Run
+
+```powershell
+npm start
+```
+
+Or start separately:
+
+```powershell
+npm run start:api
+npm run start:frontend
+```
+
+The backend normally uses `http://localhost:3000`; Angular normally uses `http://localhost:4200`. The server also accepts a `PORT` environment variable for isolated test startup.
+
+## 15. Phase 2 Functional Requirements
+
+| Area | Implemented behavior |
+| --- | --- |
+| Accounts | Registration, login, logout, private profile updates |
+| Groups | Browse, request creation, Super Admin approval, membership |
+| Age | Minimum-age validation during join and approval |
+| Group Admin | Group-specific settings, members, requests, channels, promotions, demotions |
+| Super Admin | Group requests, reports, deletion workflows, users, audit logs, banned emails |
+| Channels | Proposals, direct admin creation, editing, deletion, member assignment |
+| Moderation | Reports, permanent group bans, account deletion requests |
+| Persistence | MongoDB collections and official driver; JSON retained as backup/reference |
+| Text chat | Socket.IO rooms, validation, MongoDB history, join/leave events |
+| Image chat | Validated multipart upload, local generated files, MongoDB metadata, room broadcast |
+| Validation | Angular UX checks plus authoritative server checks |
+| Automated tests | Frontend, backend/MongoDB/Socket.IO, image, and Playwright E2E suites |
+
+## 16. Current Screens and Storyboards
+
+| Screen | User | Purpose | Major actions |
+| --- | --- | --- | --- |
+| Login | All users | Authenticate | Sign in, navigate to registration |
+| Register | New users | Create account | Enter profile, age, password |
+| Dashboard | Authenticated users | Workspace summary | View groups/requests or admin actions |
+| Groups | Authenticated users | Discover groups | Search, join, request group, open channels |
+| Group Overview | Group members | View one group | Open channels, report/ban eligible members |
+| Request Group | Authenticated users | Propose a group | Submit details for review |
+| Requests | Authenticated users | Track own requests | Filter request history |
+| Group Admin | Group Admins | Manage one group | Members, requests, channels, moderation |
+| Super Admin | Super Admin | Manage system requests | Users, reports, deletions, audit logs |
+| Chat Room | Authorized channel members | Real-time conversation | Read history, send text, attach image |
+
+No current screenshot files were found in the repository. **Manual documentation TODO:** capture current desktop and mobile screenshots of Login, Dashboard, Groups, Group Overview, Group Admin, Super Admin, and Chat Room if screenshots are required for submission. This document does not pretend those screenshots exist.
+
+## 17. Phase 1 to Phase 2
+
+| Area | Phase 1 | Phase 2 |
+| --- | --- | --- |
+| Persistence | `server/data/data.json` | MongoDB `betterchat`; JSON retained as backup/reference |
+| Chat | Prototype/local interface | Socket.IO rooms, persistent text history, presence events |
+| Images | Not implemented | Validated image messages and controlled local upload storage |
+| Validation | Basic workflow checks | Client and server validation with safe error responses |
+| Testing | Basic Angular tests | Frontend, backend, Socket.IO, image, and Playwright E2E tests |
+| UI | Initial Angular interface | Responsive, accessible navigation and chat polish |
+
+## 18. Security and Design Considerations
+
+- Server-side authorization is used for REST and Socket.IO access.
+- Input lengths, IDs, ages, colors, reasons, captions, and messages are bounded.
+- Email uniqueness is enforced in application logic and by a MongoDB unique index.
+- Image uploads restrict MIME type, actual signatures, size, generated filenames, and public route scope.
+- MongoDB indexes support unique IDs, email uniqueness, request lookups, audit ordering, channel lookup, and message history.
+- Internal failures are logged on the server and replaced with safe browser messages.
+- Socket.IO users cannot join arbitrary rooms without membership and ban checks.
+- The current authentication is intentionally Phase 1-compatible and is not an enterprise token system.
+
+## 19. Known Limitations
+
+- Passwords remain in the Phase 1-compatible stored format; password hashing was not introduced in these phases.
+- The current session is a localStorage current-user record rather than a server-issued token session.
+- The in-memory Mongo store snapshot serializes collection writes; it is suitable for this assignment but is not a full transaction/repository layer.
+- Chat history loads the latest 100 messages; pagination is not implemented.
+- Uploaded files use local server disk storage, so a multi-server deployment would need shared/object storage.
+- Image URLs use the local development host in the Angular client.
+- The Socket.IO CORS setting is permissive for local development.
+- The current automated E2E coverage focuses on login, protected navigation, group navigation, and text chat; image upload is covered by backend integration tests rather than browser file-selection E2E.
+- The repository does not contain submission screenshots yet; see the storyboard TODO above.
