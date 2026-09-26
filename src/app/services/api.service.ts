@@ -48,11 +48,19 @@ export class ApiService {
     }>(`${this.baseUrl}/chat/images`, formData, { headers: this.asRequesterHeader(requesterId) });
   }
 
+  uploadProfileImage(userId: number, image: File): Observable<{ profileImageUrl: string }> {
+    const formData = new FormData();
+    formData.append('image', image, image.name);
+    return this.http.post<{ profileImageUrl: string }>(`${this.baseUrl}/users/${userId}/profile-image`, formData, {
+      headers: this.asRequesterHeader(userId),
+    });
+  }
+
   register(payload: {
     firstName: string;
     lastName: string;
     email: string;
-    age: number;
+    dateOfBirth: string;
     password: string;
   }): Observable<Omit<User, 'password'>> {
     return this.http.post<Omit<User, 'password'>>(`${this.baseUrl}/register`, payload);
@@ -62,7 +70,7 @@ export class ApiService {
     return this.http.get<Omit<User, 'password'>>(`${this.baseUrl}/users/${userId}/profile`, { headers: this.asRequesterHeader(userId) });
   }
 
-  updateProfile(userId: number, payload: { firstName: string; lastName: string; age: number; password?: string }): Observable<Omit<User, 'password'>> {
+  updateProfile(userId: number, payload: { firstName: string; lastName: string; dateOfBirth: string; password?: string }): Observable<Omit<User, 'password'>> {
     return this.http.put<Omit<User, 'password'>>(`${this.baseUrl}/users/${userId}/profile`, payload, { headers: this.asRequesterHeader(userId) });
   }
 

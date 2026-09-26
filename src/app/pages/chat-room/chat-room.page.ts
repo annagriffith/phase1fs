@@ -20,6 +20,8 @@ import { Subscription } from 'rxjs';
             <div *ngIf="messages().length === 0" class="empty-chat"><strong>No messages yet</strong><span>Start the conversation with your channel.</span></div>
             <p *ngFor="let message of messages()" [class.notification]="message.kind === 'notification'">
               <ng-container *ngIf="message.kind === 'message'; else notificationMessage">
+                <img *ngIf="message.senderProfileImageUrl" class="message-avatar" [src]="imageUrl(message.senderProfileImageUrl)" [alt]="message.senderName + ' profile image'" />
+                <span *ngIf="!message.senderProfileImageUrl" class="message-avatar-fallback">{{ message.senderName?.charAt(0) }}</span>
                 <b>{{ message.senderName }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span>
                 <small class="message-time">{{ message.createdAt | date:'shortTime' }}</small>
                 <ng-container *ngIf="message.type === 'image'; else textContent">
@@ -162,6 +164,7 @@ import { Subscription } from 'rxjs';
     }
 
     .message-time { margin-left: 8px; color: var(--grey); font-size: 11px; }
+    .message-avatar, .message-avatar-fallback { width: 24px; height: 24px; display: inline-flex; vertical-align: middle; align-items: center; justify-content: center; margin-right: 7px; border-radius: 50%; object-fit: cover; background: var(--orange-soft); color: var(--primary-orange); font-size: 11px; font-weight: 700; }
 
     .chat-error { margin: 0; padding: 8px 20px; color: #7F1D1D; background: var(--danger-light); font-size: 12px; }
 
@@ -292,8 +295,8 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   groupName = signal('Loading group...');
   channelName = signal('Loading channel...');
   themeColor = signal('#F97316');
-  users = signal<{ id: number; firstName: string; isGroupAdmin: boolean }[]>([]);
-  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; content: string; createdAt?: string; isAdmin?: boolean; type?: 'text' | 'image'; imageUrl?: string; caption?: string; imageFailed?: boolean }[]>([]);
+  users = signal<{ id: number; firstName: string; isGroupAdmin: boolean; profileImageUrl?: string }[]>([]);
+  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; senderProfileImageUrl?: string; content: string; createdAt?: string; isAdmin?: boolean; type?: 'text' | 'image'; imageUrl?: string; caption?: string; imageFailed?: boolean }[]>([]);
   errorMessage = signal('');
   draftMessage = '';
   private readonly subscriptions = new Subscription();
@@ -441,10 +444,11 @@ export class ChatRoomPage implements OnInit, OnDestroy {
     return !!message && message.groupId === this.currentGroupId && message.channelId === this.currentChannelId;
   }
 
-  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; content: string; createdAt: string; isAdmin: boolean; type: 'text' | 'image'; imageUrl?: string; caption?: string } {
+  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; senderProfileImageUrl?: string; content: string; createdAt: string; isAdmin: boolean; type: 'text' | 'image'; imageUrl?: string; caption?: string } {
     return {
       kind: 'message',
       senderName: message.senderName,
+      senderProfileImageUrl: message.senderProfileImageUrl,
       content: message.content,
       createdAt: message.createdAt,
       isAdmin: this.users().some((user) => user.id === message.senderId && user.isGroupAdmin),

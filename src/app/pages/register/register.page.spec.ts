@@ -12,10 +12,10 @@ describe('RegisterPage validation', () => {
     page.firstName = 'Test';
     page.lastName = 'User';
     page.email = 'test@example.com';
-    page.age = 0;
+    page.dateOfBirth = '2030-01-01';
     page.password = 'password123';
     page.register();
-    expect(page.message()).toContain('age between 1 and 120');
+    expect(page.message()).toContain('date of birth');
   });
 
   it('shows a validation message for a weak password', () => {
@@ -23,7 +23,7 @@ describe('RegisterPage validation', () => {
     page.firstName = 'Test';
     page.lastName = 'User';
     page.email = 'test@example.com';
-    page.age = 25;
+    page.dateOfBirth = '2000-01-01';
     page.password = 'short';
     page.register();
     expect(page.message()).toContain('Password must be between 8 and 128 characters');

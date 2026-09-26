@@ -11,9 +11,10 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "test:frontend": "ng test --watch=false",
+    "test:bootstrap": "node --test test/bootstrap.test.js",
     "test:backend": "node --test test/backend.test.js",
     "test:e2e": "node --test test/e2e.test.js",
-    "test:all": "npm run test:frontend && npm run test:backend && npm run test:e2e"
+    "test:all": "npm run test:frontend && npm run test:bootstrap && npm run test:backend && npm run test:e2e"
   },
   "private": true,
   "packageManager": "npm@11.16.0",

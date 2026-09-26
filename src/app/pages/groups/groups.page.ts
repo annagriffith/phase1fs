@@ -625,9 +625,9 @@ export class GroupsPage implements OnInit {
 
   ngOnInit(): void {
     const storedUser = localStorage.getItem('currentUser');
-    const currentUser = storedUser ? (JSON.parse(storedUser) as { id: number; age?: number }) : null;
+    const currentUser = storedUser ? (JSON.parse(storedUser) as { id: number; dateOfBirth?: string; age?: number }) : null;
     this.currentUserId = currentUser?.id ?? null;
-    this.currentUserAge = currentUser?.age ?? null;
+    this.currentUserAge = currentUser?.dateOfBirth ? this.calculateAge(currentUser.dateOfBirth) : currentUser?.age ?? null;
 
     if (!currentUser) {
       this.message.set('Unable to identify the current user.');
@@ -652,6 +652,12 @@ export class GroupsPage implements OnInit {
   groupInitial(name: string): string { return name.trim().charAt(0).toUpperCase() || 'G'; }
   isPending(group: Group): boolean { return this.pendingGroupIds().has(group.id); }
   isEligible(group: Group): boolean { return this.currentUserAge === null || this.currentUserAge >= Number(group.minimumAge || 0); }
+
+  private calculateAge(dateOfBirth: string): number {
+    const birthDate = new Date(`${dateOfBirth}T00:00:00`);
+    const today = new Date();
+    return today.getFullYear() - birthDate.getFullYear() - ((today.getMonth() < birthDate.getMonth() || (today.getMonth() === birthDate.getMonth() && today.getDate() < birthDate.getDate())) ? 1 : 0);
+  }
   filteredGroups = computed(() => {
     const term = this.searchTerm().trim().toLowerCase();
     const groups = this.myGroups().concat(this.availableGroups());

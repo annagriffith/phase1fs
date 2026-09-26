@@ -8,6 +8,7 @@ export interface ChatMessage {
   channelId: number;
   senderId: number;
   senderName: string;
+  senderProfileImageUrl?: string;
   type: 'text' | 'image';
   content: string;
   imageUrl?: string;

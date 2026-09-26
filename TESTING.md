@@ -16,6 +16,7 @@
 
 ```powershell
 npm run test:frontend
+npm run test:bootstrap
 npm run test:backend
 npm run test:e2e
 npm run test:all
@@ -27,7 +28,9 @@ npm run test:all
 
 The frontend suite checks session persistence and malformed-session cleanup, authentication and role guards, and registration validation.
 
-The backend suite starts the real Express/Socket.IO server on port `3100`, seeds deterministic users/groups/channels in `betterchat_test`, and clears that database during teardown. It covers registration and duplicate email conflicts, login, profile validation, authorization, minimum-age and ban rules, group requests and audit persistence, image upload validation/metadata/broadcasting, Socket.IO room authorization, same-room messaging, room isolation, and presence events.
+The bootstrap suite checks creation from an empty `betterchat_test`, idempotent startup behavior, and preservation of an existing Super Admin.
+
+The backend suite starts the real Express/Socket.IO server on port `3100`, seeds deterministic users/groups/channels in `betterchat_test`, and clears that database during teardown. It covers registration and duplicate email conflicts, login, profile validation, profile-image persistence, authorization, minimum-age and ban rules, group requests and audit persistence, image upload validation/metadata/broadcasting, Socket.IO room authorization, same-room messaging, room isolation, and presence events.
 
 The E2E suite starts the real backend against `betterchat_test` and Angular dev server on port `4200`. It covers login, protected-route redirects, group navigation, and sending a chat message. It cleans the test database and terminates child processes after completion.
 

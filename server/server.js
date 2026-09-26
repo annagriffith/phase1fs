@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
+const { bootstrapDatabase } = require('./db/bootstrap');
 const { createChatSocketServer, initializeChatMessages, roomName } = require('./chat-socket');
 const {
   initializeMongoStore,
@@ -44,7 +45,15 @@ app.use(express.json());
 app.use('/uploads', express.static(UPLOADS_DIR, { fallthrough: false }));
 
 function loadUsers() {
-  return readDataStore().users;
+  return readDataStore().users.map(ensureDateOfBirth);
+}
+
+function ensureDateOfBirth(user) {
+  if (!user.dateOfBirth && Number.isFinite(Number(user.age))) {
+    const birthYear = new Date().getFullYear() - Number(user.age);
+    user.dateOfBirth = `${birthYear}-01-01`;
+  }
+  return user;
 }
 
 function saveUsers(users) {
@@ -104,7 +113,24 @@ function isValidText(value, minimumLength, maximumLength) {
   return typeof value === 'string' && value.length >= minimumLength && value.length <= maximumLength;
 }
 
-function isValidAge(age) {
+function getUserAge(user) {
+  if (user.dateOfBirth) {
+    const birthDate = new Date(`${user.dateOfBirth}T00:00:00`);
+    const today = new Date();
+    return today.getFullYear() - birthDate.getFullYear() - ((today.getMonth() < birthDate.getMonth() || (today.getMonth() === birthDate.getMonth() && today.getDate() < birthDate.getDate())) ? 1 : 0);
+  }
+  return Number(user.age);
+}
+
+function isValidDateOfBirth(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00`);
+  const today = new Date();
+  const age = getUserAge({ dateOfBirth: value });
+  return !Number.isNaN(date.getTime()) && date <= today && age >= 1 && age <= 120;
+}
+
+function isValidMinimumAge(age) {
   return Number.isInteger(age) && age >= 1 && age <= 120;
 }
 
@@ -219,6 +245,7 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
       channelId,
       senderId: requester.id,
       senderName: `${requester.firstName} ${requester.lastName}`.trim(),
+      senderProfileImageUrl: requester.profileImageUrl,
       type: 'image',
       content: `/uploads/${filename}`,
       imageUrl: `/uploads/${filename}`,
@@ -231,6 +258,47 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
     delete publicMessage._id;
     chatIo.to(roomName(groupId, channelId)).emit('chat-message', publicMessage);
     return res.status(201).json(publicMessage);
+  } catch (error) {
+    await fs.promises.unlink(finalPath).catch(() => undefined);
+    throw error;
+  }
+});
+
+app.post('/api/users/:userId/profile-image', parseImageUpload, async (req, res) => {
+  const requester = getRequester(req, loadUsers());
+  const userId = toId(req.params.userId);
+  if (!requester || requester.id !== userId) {
+    if (req.file?.path) await fs.promises.unlink(req.file.path).catch(() => undefined);
+    return res.status(403).json({ message: 'Private profile image access required.' });
+  }
+  if (!req.file) return res.status(400).json({ message: 'Please select a JPEG, PNG, GIF or WebP image.' });
+
+  const fileBuffer = await fs.promises.readFile(req.file.path);
+  const imageType = detectImageType(fileBuffer);
+  if (!imageType) {
+    await fs.promises.unlink(req.file.path).catch(() => undefined);
+    return res.status(400).json({ message: 'The uploaded file is not a valid supported image.' });
+  }
+
+  const filename = `${crypto.randomUUID()}.${imageType.extension}`;
+  const finalPath = path.join(UPLOADS_DIR, filename);
+  await fs.promises.rename(req.file.path, finalPath);
+  const users = loadUsers();
+  const user = users.find((item) => item.id === userId);
+  if (!user) {
+    await fs.promises.unlink(finalPath).catch(() => undefined);
+    return res.status(404).json({ message: 'User not found.' });
+  }
+
+  const previousUrl = user.profileImageUrl;
+  user.profileImageUrl = `/uploads/${filename}`;
+  try {
+    saveUsers(users);
+    await flushMongoWrites();
+    if (previousUrl?.startsWith('/uploads/')) {
+      await fs.promises.unlink(path.join(UPLOADS_DIR, path.basename(previousUrl))).catch(() => undefined);
+    }
+    return res.status(201).json({ profileImageUrl: user.profileImageUrl });
   } catch (error) {
     await fs.promises.unlink(finalPath).catch(() => undefined);
     throw error;
@@ -284,15 +352,15 @@ app.post('/api/register', (req, res) => {
   const firstName = String(req.body.firstName || '').trim();
   const lastName = String(req.body.lastName || '').trim();
   const email = String(req.body.email || '').trim().toLowerCase();
-  const age = Number(req.body.age);
+  const dateOfBirth = String(req.body.dateOfBirth || '').trim();
   const password = String(req.body.password || '');
 
-  if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidEmail(email) || !Number.isFinite(age) || !password) {
+  if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidEmail(email) || !dateOfBirth || !password) {
     return res.status(400).json({ message: 'Enter valid registration details.' });
   }
 
-  if (!isValidAge(age)) {
-    return res.status(400).json({ message: 'Age must be between 1 and 120.' });
+  if (!isValidDateOfBirth(dateOfBirth)) {
+    return res.status(400).json({ message: 'Date of birth must describe an age between 1 and 120.' });
   }
 
   if (password.length < 8 || password.length > 128) {
@@ -315,7 +383,7 @@ app.post('/api/register', (req, res) => {
     password,
     firstName,
     lastName,
-    age,
+    dateOfBirth,
     role: 'user',
     banned: false,
   };
@@ -346,11 +414,11 @@ app.put('/api/users/:userId/profile', (req, res) => {
   if (!user) return res.status(404).json({ message: 'User not found.' });
   const firstName = String(req.body.firstName ?? user.firstName).trim();
   const lastName = String(req.body.lastName ?? user.lastName).trim();
-  const age = req.body.age !== undefined ? Number(req.body.age) : user.age;
+  const dateOfBirth = req.body.dateOfBirth !== undefined ? String(req.body.dateOfBirth).trim() : user.dateOfBirth;
   const password = req.body.password !== undefined ? String(req.body.password) : user.password;
-  if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidAge(age) || !password) return res.status(400).json({ message: 'Enter valid profile details.' });
+  if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidDateOfBirth(dateOfBirth) || !password) return res.status(400).json({ message: 'Enter valid profile details.' });
   if (req.body.password !== undefined && (password.length < 8 || password.length > 128)) return res.status(400).json({ message: 'Password must be between 8 and 128 characters.' });
-  user.firstName = firstName; user.lastName = lastName; user.age = age; user.password = password;
+  user.firstName = firstName; user.lastName = lastName; user.dateOfBirth = dateOfBirth; delete user.age; user.password = password;
   saveUsers(users);
   addAuditLog('profile_updated', requester.id, 'user', user.id, {});
   const { password: omittedPassword, ...safeUser } = user;
@@ -444,7 +512,8 @@ app.get('/api/groups/:groupId', (req, res) => {
           email: user.email,
           firstName: user.firstName,
           lastName: user.lastName,
-          age: user.age,
+          profileImageUrl: user.profileImageUrl,
+          dateOfBirth: user.dateOfBirth,
           role: user.role,
           banned: user.banned,
           isGroupAdmin: (group.adminIds || []).includes(user.id),
@@ -501,7 +570,7 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
     return res.status(409).json({ message: 'A pending join request already exists.' });
   }
 
-  if (user.age < Number(group.minimumAge || 0)) {
+  if (getUserAge(user) < Number(group.minimumAge || 0)) {
     const rejectedRequest = {
       id: nextId(requests),
       type: 'joinGroup',
@@ -517,7 +586,7 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
     saveRequests(requests);
     addAuditLog('join_request_rejected_age', userId, 'group', groupId, {
       minimumAge: group.minimumAge,
-      userAge: user.age,
+      userAge: getUserAge(user),
     });
 
     return res.status(403).json({
@@ -581,7 +650,7 @@ app.post('/api/groups/:groupId/join-requests/:requestId/approve', (req, res) => 
   if (!joinRequest) return res.status(404).json({ message: 'Pending join request not found.' });
   if ((group.bannedUserIds || []).includes(joinRequest.requesterId)) return res.status(403).json({ message: 'User is permanently banned from this group.' });
   const user = loadUsers().find((item) => item.id === joinRequest.requesterId);
-  if (!user || user.age < Number(group.minimumAge || 0)) return res.status(403).json({ message: 'User does not meet the group age requirement.' });
+  if (!user || getUserAge(user) < Number(group.minimumAge || 0)) return res.status(403).json({ message: 'User does not meet the group age requirement.' });
   group.memberIds = [...new Set([...(group.memberIds || []), user.id])];
   joinRequest.status = 'approved'; joinRequest.reviewedBy = requester.id; joinRequest.reviewedAt = new Date().toISOString();
   saveGroups(groups); saveRequests(requests); addAuditLog('join_request_approved', requester.id, 'group', groupId, { userId: user.id, requestId });
@@ -625,7 +694,7 @@ app.post('/api/requests/group', (req, res) => {
     return res.status(400).json({ message: 'Missing required fields.' });
   }
 
-  if (!isValidText(proposedName, 1, 100) || !isValidText(description, 1, 500) || !isValidAge(minimumAge) || !isValidThemeColor(themeColor) || message.length > 500) {
+  if (!isValidText(proposedName, 1, 100) || !isValidText(description, 1, 500) || !isValidMinimumAge(minimumAge) || !isValidThemeColor(themeColor) || message.length > 500) {
     return res.status(400).json({ message: 'Enter a valid group name, description, age and theme colour.' });
   }
 
@@ -834,7 +903,7 @@ app.put('/api/groups/:groupId', (req, res) => {
   const updatedMinimumAge =
     req.body.minimumAge !== undefined ? toId(req.body.minimumAge) : Number(group.minimumAge);
 
-  if (!isValidText(updatedName, 1, 100) || !isValidText(updatedDescription, 1, 500) || !isValidThemeColor(updatedThemeColor) || !isValidAge(updatedMinimumAge)) {
+  if (!isValidText(updatedName, 1, 100) || !isValidText(updatedDescription, 1, 500) || !isValidThemeColor(updatedThemeColor) || !isValidMinimumAge(updatedMinimumAge)) {
     return res.status(400).json({ message: 'Enter a valid group name, description, age and theme colour.' });
   }
 
@@ -842,7 +911,7 @@ app.put('/api/groups/:groupId', (req, res) => {
   const removedMemberIds = updatedMinimumAge > previousMinimumAge
     ? (group.memberIds || []).filter((memberId) => {
         const member = getUserById(users, memberId);
-        return member && member.age < updatedMinimumAge;
+        return member && getUserAge(member) < updatedMinimumAge;
       })
     : [];
 
@@ -1621,6 +1690,10 @@ async function startServer() {
   try {
     const database = await connectToMongoDB();
     await initializeMongoStore(database);
+    const bootstrapResult = await bootstrapDatabase(database);
+    if (bootstrapResult.created) {
+      readDataStore().users.push(bootstrapResult.user);
+    }
     await initializeChatMessages(database);
     chatIo = createChatSocketServer(httpServer, {
       getDatabase: getMongoDatabase,

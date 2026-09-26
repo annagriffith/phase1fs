@@ -36,8 +36,8 @@ import { ApiService } from '../../services/api.service';
             </div>
 
             <div class="form-group">
-              <label for="age">Age</label>
-              <input id="age" name="age" type="number" [(ngModel)]="age" placeholder="18" min="1" max="120" required />
+              <label for="dateOfBirth">Date of birth</label>
+              <input id="dateOfBirth" name="dateOfBirth" type="date" [(ngModel)]="dateOfBirth" required />
             </div>
 
             <div class="form-group">
@@ -289,7 +289,7 @@ export class RegisterPage {
   firstName = '';
   lastName = '';
   email = '';
-  age: number | null = null;
+  dateOfBirth = '';
   password = '';
   message = signal('');
 
@@ -303,9 +303,8 @@ export class RegisterPage {
     const firstName = this.firstName.trim();
     const lastName = this.lastName.trim();
     const email = this.email.trim().toLowerCase();
-    const age = Number(this.age);
-    if (!firstName || !lastName || !email || !email.includes('@') || !Number.isInteger(age) || age < 1 || age > 120) {
-      this.message.set('Enter a valid name, email and age between 1 and 120.');
+    if (!firstName || !lastName || !email || !email.includes('@') || !this.isValidDateOfBirth(this.dateOfBirth)) {
+      this.message.set('Enter a valid name, email and date of birth.');
       return;
     }
     if (this.password.length < 8 || this.password.length > 128) {
@@ -318,7 +317,7 @@ export class RegisterPage {
         firstName,
         lastName,
         email,
-        age,
+        dateOfBirth: this.dateOfBirth,
         password: this.password,
       })
       .subscribe({
@@ -330,5 +329,12 @@ export class RegisterPage {
           this.message.set(error?.error?.message || 'Registration failed.');
         },
       });
+  }
+
+  private isValidDateOfBirth(value: string): boolean {
+    const date = new Date(`${value}T00:00:00`);
+    const today = new Date();
+    const age = today.getFullYear() - date.getFullYear() - ((today.getMonth() < date.getMonth() || (today.getMonth() === date.getMonth() && today.getDate() < date.getDate())) ? 1 : 0);
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(date.getTime()) && date <= today && age >= 1 && age <= 120;
   }
 }

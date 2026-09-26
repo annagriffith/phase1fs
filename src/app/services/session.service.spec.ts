@@ -5,7 +5,7 @@ const user = {
   email: 'member@example.com',
   firstName: 'Test',
   lastName: 'Member',
-  age: 25,
+  dateOfBirth: '2000-01-01',
   role: 'user' as const,
   banned: false,
 };

@@ -104,7 +104,7 @@ after(async () => {
 
 test('registers a user and rejects duplicate email', async () => {
   const email = `new-${Date.now()}@example.com`;
-  const payload = { firstName: 'New', lastName: 'User', email, age: 25, password: 'password123' };
+  const payload = { firstName: 'New', lastName: 'User', email, dateOfBirth: '2000-01-01', password: 'password123' };
   const created = await request('/api/register', { method: 'POST', ...jsonBody(payload) });
   assert.equal(created.status, 201);
   const duplicate = await request('/api/register', { method: 'POST', ...jsonBody(payload) });
@@ -166,6 +166,24 @@ test('rejects invalid and unauthorized image uploads', async () => {
   unauthorizedForm.append('channelId', '10');
   const unauthorized = await request('/api/chat/images', withUser(5, { method: 'POST', body: unauthorizedForm }));
   assert.equal(unauthorized.status, 403);
+});
+
+test('stores an authorized profile image and exposes its metadata to channel users', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const form = new FormData();
+  form.append('image', new Blob([png], { type: 'image/png' }), 'profile.png');
+  const response = await request('/api/users/3/profile-image', withUser(3, { method: 'POST', body: form }));
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.match(result.profileImageUrl, /^\/uploads\/[0-9a-f-]+\.png$/);
+  assert.equal((await database.collection('users').findOne({ id: 3 })).profileImageUrl, result.profileImageUrl);
+  const channel = await request('/api/groups/10/channels/10', withUser(2));
+  const channelBody = await channel.json();
+  assert.equal(channelBody.users.find((user) => user.id === 3).profileImageUrl, result.profileImageUrl);
+  const fs = require('node:fs');
+  const uploadPath = path.join(root, 'server', result.profileImageUrl.replace('/uploads/', 'uploads/'));
+  await database.collection('users').updateOne({ id: 3 }, { $unset: { profileImageUrl: '' } });
+  if (fs.existsSync(uploadPath)) fs.unlinkSync(uploadPath);
 });
 
 test('accepts a valid image, stores metadata, and broadcasts it to the room', async () => {
