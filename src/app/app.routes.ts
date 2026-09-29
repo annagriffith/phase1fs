@@ -12,10 +12,10 @@ import { ChatRoomPage } from './pages/chat-room/chat-room.page';
 import { RequestGroupPage } from './pages/request-group.page';
 import { AdminGroupRequestsPage } from './pages/admin-group-requests.page';
 import { RequestsPage } from './pages/requests.page';
-import { authGuard, groupAdminGuard, roleGuard } from './auth.guard';
+import { authGuard, groupAdminGuard, roleGuard, rootGuard } from './auth.guard';
 
 export const routes: Routes = [
-	{ path: '', pathMatch: 'full', redirectTo: 'login' },
+	{ path: '', pathMatch: 'full', canActivate: [rootGuard], component: LoginPage },
 	{ path: 'setup', component: SetupPage },
 	{ path: 'login', component: LoginPage },
 	{ path: 'register', component: RegisterPage },

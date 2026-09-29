@@ -59,7 +59,7 @@ export class SocketService {
     this.socket = io(this.socketUrl, {
       autoConnect: false,
       reconnection: true,
-      auth: { userId },
+      auth: { token: localStorage.getItem('authToken') },
     });
     this.connectedUserId = userId;
     this.registerListeners(this.socket);

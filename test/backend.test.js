@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { io } = require('socket.io-client');
 const { MongoClient } = require('mongodb');
+const { hashPassword, isPasswordHash } = require('../server/passwords');
 
 const root = path.join(__dirname, '..');
 const port = 3100;
@@ -13,6 +14,7 @@ const databaseName = 'betterchat_test';
 let mongoClient;
 let database;
 let serverProcess;
+const authTokens = new Map();
 
 const users = [
   { id: 1, email: 'test-super@example.com', password: 'password123', firstName: 'Test', lastName: 'Super', age: 40, role: 'superAdmin', banned: false },
@@ -51,14 +53,17 @@ function jsonBody(value) {
 }
 
 function withUser(userId, options = {}) {
-  return { ...options, headers: { ...(options.headers || {}), 'x-user-id': String(userId) } };
+  return { ...options, headers: { ...(options.headers || {}), authorization: `Bearer ${authTokens.get(userId)}` } };
 }
 
-function connectSocket(userId) {
+function connectSocket(userId, token = authTokens.get(userId)) {
   return new Promise((resolve, reject) => {
-    const socket = io(baseUrl, { auth: { userId }, reconnection: false });
+    const socket = io(baseUrl, { auth: token ? { token } : {}, reconnection: false });
     socket.once('connect', () => resolve(socket));
-    socket.once('connect_error', reject);
+    socket.once('connect_error', (error) => {
+      socket.disconnect();
+      reject(error);
+    });
   });
 }
 
@@ -81,17 +86,27 @@ before(async () => {
   await mongoClient.connect();
   database = mongoClient.db(databaseName);
   await database.dropDatabase();
-  await database.collection('users').insertMany(users);
+  const storedUsers = await Promise.all(users.map(async (user) => ({ ...user, password: await hashPassword(user.password) })));
+  await database.collection('users').insertMany(storedUsers);
   await database.collection('groups').insertMany(groups);
   await database.collection('channels').insertMany(channels);
   for (const name of ['requests', 'auditLogs', 'bannedEmails']) await database.createCollection(name);
 
   serverProcess = spawn(process.execPath, [path.join(root, 'server', 'server.js')], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), MONGODB_URI: mongoUri, MONGODB_DB: databaseName },
+    env: { ...process.env, PORT: String(port), MONGODB_URI: mongoUri, MONGODB_DB: databaseName, JWT_SECRET: 'backend-test-secret-at-least-32-characters-long' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   await waitForOutput(serverProcess, `http://localhost:${port}`);
+  for (const user of users) {
+    const response = await request('/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: user.email, password: user.password }),
+    });
+    assert.equal(response.status, 200);
+    authTokens.set(user.id, (await response.json()).token);
+  }
 });
 
 after(async () => {
@@ -107,9 +122,79 @@ test('registers a user and rejects duplicate email', async () => {
   const payload = { firstName: 'New', lastName: 'User', email, dateOfBirth: '2000-01-01', password: 'password123' };
   const created = await request('/api/register', { method: 'POST', ...jsonBody(payload) });
   assert.equal(created.status, 201);
+  const createdUser = await created.json();
+  assert.equal(Object.hasOwn(createdUser, 'password'), false);
+  const storedUser = await database.collection('users').findOne({ email });
+  assert.equal(isPasswordHash(storedUser.password), true);
+  assert.notEqual(storedUser.password, payload.password);
+  const login = await request('/api/login', { method: 'POST', ...jsonBody({ email, password: payload.password }) });
+  assert.equal(login.status, 200);
+  assert.equal(Object.hasOwn(await login.json(), 'password'), false);
   const duplicate = await request('/api/register', { method: 'POST', ...jsonBody(payload) });
   assert.equal(duplicate.status, 409);
   assert.equal((await duplicate.json()).message, 'Email is already registered.');
+});
+
+test('requires verified authentication and rejects forged or tampered identity', async () => {
+  const unauthenticated = await request('/api/admin/users');
+  const forgedHeader = await request('/api/admin/users', { headers: { 'x-user-id': '1' } });
+  const regularUser = await request('/api/admin/users', withUser(3));
+  const superAdmin = await request('/api/admin/users', withUser(1));
+  const token = authTokens.get(1);
+  const tamperedToken = await request('/api/admin/users', { headers: { authorization: `Bearer ${token.slice(0, -1)}x` } });
+
+  assert.equal(unauthenticated.status, 401);
+  assert.equal(forgedHeader.status, 401);
+  assert.equal(regularUser.status, 403);
+  assert.equal(superAdmin.status, 200);
+  assert.equal(tamperedToken.status, 401);
+});
+
+test('authenticated users cannot access or update another user profile', async () => {
+  const readOtherProfile = await request('/api/users/2/profile', withUser(3));
+  const updateOtherProfile = await request('/api/users/2/profile', withUser(3, {
+    method: 'PUT',
+    ...jsonBody({ firstName: 'Impersonated', lastName: 'User', dateOfBirth: '1990-01-01' }),
+  }));
+
+  assert.equal(readOtherProfile.status, 403);
+  assert.equal(updateOtherProfile.status, 403);
+});
+
+test('Socket.IO rejects missing and tampered tokens and accepts a valid token', async () => {
+  await assert.rejects(connectSocket(3, null), /Authentication required for chat/);
+  const token = authTokens.get(3);
+  await assert.rejects(connectSocket(3, `${token.slice(0, -1)}x`), /Authentication required for chat/);
+  const socket = await connectSocket(3);
+  assert.equal(socket.connected, true);
+  socket.disconnect();
+});
+
+test('validates DOB boundaries and correct birthday-aware age calculations', async () => {
+  const today = new Date();
+  const exactBirthdayThisYear = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate());
+  const birthdayYetToComeThisYear = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate() + 1);
+  const goodDate = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate());
+  const tooYoung = new Date(today.getFullYear() - 17, today.getMonth(), today.getDate() - 1);
+  const future = new Date(today.getFullYear() + 1, today.getMonth(), today.getDate());
+
+  const futureDob = await request('/api/register', { method: 'POST', ...jsonBody({ firstName: 'Future', lastName: 'User', email: `future-${Date.now()}@example.com`, dateOfBirth: future.toISOString().slice(0, 10), password: 'password123' }) });
+  assert.equal(futureDob.status, 400);
+
+  const malformedDob = await request('/api/register', { method: 'POST', ...jsonBody({ firstName: 'Bad', lastName: 'User', email: `bad-${Date.now()}@example.com`, dateOfBirth: 'not-a-date', password: 'password123' }) });
+  assert.equal(malformedDob.status, 400);
+
+  const exactAge = await request('/api/register', { method: 'POST', ...jsonBody({ firstName: 'Exact', lastName: 'Age', email: `exact-${Date.now()}@example.com`, dateOfBirth: goodDate.toISOString().slice(0, 10), password: 'password123' }) });
+  assert.equal(exactAge.status, 201);
+
+  const oneDayTooYoung = await request('/api/register', { method: 'POST', ...jsonBody({ firstName: 'Too', lastName: 'Young', email: `young-${Date.now()}@example.com`, dateOfBirth: tooYoung.toISOString().slice(0, 10), password: 'password123' }) });
+  assert.equal(oneDayTooYoung.status, 201);
+
+  const birthdayAlreadyOccurred = await request('/api/register', { method: 'POST', ...jsonBody({ firstName: 'Birthday', lastName: 'Done', email: `birthday-${Date.now()}@example.com`, dateOfBirth: exactBirthdayThisYear.toISOString().slice(0, 10), password: 'password123' }) });
+  assert.equal(birthdayAlreadyOccurred.status, 201);
+
+  const birthdayNotYetOccurred = await request('/api/register', { method: 'POST', ...jsonBody({ firstName: 'Birthday', lastName: 'Pending', email: `pending-${Date.now()}@example.com`, dateOfBirth: birthdayYetToComeThisYear.toISOString().slice(0, 10), password: 'password123' }) });
+  assert.equal(birthdayNotYetOccurred.status, 201);
 });
 
 test('validates login and profile updates', async () => {
@@ -227,9 +312,11 @@ test('broadcasts text to the same room, isolates other rooms, and persists it', 
   const content = `socket test ${Date.now()}`;
   const memberMessage = waitForSocketEvent(member, 'chat-message');
   const adminMessage = waitForSocketEvent(admin, 'chat-message');
-  member.emit('send-message', { type: 'text', content });
+  member.emit('send-message', { type: 'text', content, userId: 2, senderId: 2, senderName: 'Impersonated Admin' });
   assert.equal((await memberMessage).content, content);
-  assert.equal((await adminMessage).senderId, 3);
+  const deliveredMessage = await adminMessage;
+  assert.equal(deliveredMessage.senderId, 3);
+  assert.equal(deliveredMessage.senderName, 'Test Member');
   assert.equal((await database.collection('chatMessages').findOne({ content })).channelId, 10);
   member.disconnect();
   const left = await waitForSocketEvent(admin, 'user-left');

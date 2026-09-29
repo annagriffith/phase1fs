@@ -6,6 +6,7 @@ import { catchError } from 'rxjs/operators';
 import { User } from './models/user';
 import { ApiService } from './services/api.service';
 import { SessionService } from './services/session.service';
+import { SocketService } from './services/socket.service';
 
 @Component({
   selector: 'app-authenticated-shell',
@@ -85,7 +86,8 @@ export class AuthenticatedShellComponent implements OnInit {
   constructor(
     private readonly router: Router,
     private readonly api: ApiService,
-    private readonly session: SessionService
+    private readonly session: SessionService,
+    private readonly socket: SocketService
   ) {
     this.user = this.session.getCurrentUser();
   }
@@ -109,6 +111,7 @@ export class AuthenticatedShellComponent implements OnInit {
 
   logout(): void {
     this.session.clear();
+    this.socket.disconnect();
     void this.router.navigate(['/login']);
   }
 }

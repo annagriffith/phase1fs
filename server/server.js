@@ -6,6 +6,8 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
+const { assertJwtSecret, createAuthToken, createAuthenticateRequest } = require('./auth');
+const { hashPassword, verifyPassword } = require('./passwords');
 const { getSetupStatus, createFirstSuperAdmin } = require('./db/bootstrap');
 const { createChatSocketServer, initializeChatMessages, roomName } = require('./chat-socket');
 const {
@@ -23,6 +25,7 @@ const {
 const app = express();
 const httpServer = http.createServer(app);
 const PORT = Number(process.env.PORT || 3000);
+const jwtSecret = process.env.JWT_SECRET;
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 let chatIo;
@@ -43,6 +46,7 @@ const upload = multer({
 app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(UPLOADS_DIR, { fallthrough: false }));
+app.use('/api', createAuthenticateRequest({ getDatabase: getMongoDatabase, secret: jwtSecret }));
 
 function loadUsers() {
   return readDataStore().users.map(ensureDateOfBirth);
@@ -143,18 +147,7 @@ function getUserById(users, userId) {
 }
 
 function getRequester(req, users) {
-  const idFromHeader = req.headers['x-user-id'];
-  const idFromBody = req.body && (req.body.requesterId ?? req.body.userId);
-  if (idFromHeader !== undefined && idFromBody !== undefined && String(idFromHeader) !== String(idFromBody)) {
-    return null;
-  }
-  const requesterId = toId(idFromHeader ?? idFromBody);
-
-  if (Number.isNaN(requesterId)) {
-    return null;
-  }
-
-  return getUserById(users, requesterId) || null;
+  return req.authUser || null;
 }
 
 function isGroupAdmin(group, userId) {
@@ -351,7 +344,7 @@ app.post('/api/setup', async (req, res) => {
   }
 });
 
-app.post('/api/login', (req, res) => {
+app.post('/api/login', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
 
@@ -359,19 +352,17 @@ app.post('/api/login', (req, res) => {
     return res.status(400).json({ message: 'Enter a valid email and password.' });
   }
 
-  const user = loadUsers().find(
-    (candidate) => candidate.email.toLowerCase() === email && candidate.password === password
-  );
+  const user = loadUsers().find((candidate) => candidate.email.toLowerCase() === email);
 
-  if (!user || user.banned) {
+  if (!user || user.banned || !(await verifyPassword(password, user.password))) {
     return res.status(401).json({ message: 'Invalid email or password.' });
   }
 
   const { password: omittedPassword, ...safeUser } = user;
-  return res.json(safeUser);
+  return res.json({ user: safeUser, token: createAuthToken(user.id, jwtSecret) });
 });
 
-app.post('/api/register', (req, res) => {
+app.post('/api/register', async (req, res) => {
   const firstName = String(req.body.firstName || '').trim();
   const lastName = String(req.body.lastName || '').trim();
   const email = String(req.body.email || '').trim().toLowerCase();
@@ -403,7 +394,7 @@ app.post('/api/register', (req, res) => {
   const user = {
     id: nextId(data.users),
     email,
-    password,
+    password: await hashPassword(password),
     firstName,
     lastName,
     dateOfBirth,
@@ -428,7 +419,7 @@ app.get('/api/users/:userId/profile', (req, res) => {
   return res.json(safeUser);
 });
 
-app.put('/api/users/:userId/profile', (req, res) => {
+app.put('/api/users/:userId/profile', async (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
   const userId = toId(req.params.userId);
@@ -441,7 +432,8 @@ app.put('/api/users/:userId/profile', (req, res) => {
   const password = req.body.password !== undefined ? String(req.body.password) : user.password;
   if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidDateOfBirth(dateOfBirth) || !password) return res.status(400).json({ message: 'Enter valid profile details.' });
   if (req.body.password !== undefined && (password.length < 8 || password.length > 128)) return res.status(400).json({ message: 'Password must be between 8 and 128 characters.' });
-  user.firstName = firstName; user.lastName = lastName; user.dateOfBirth = dateOfBirth; delete user.age; user.password = password;
+  user.firstName = firstName; user.lastName = lastName; user.dateOfBirth = dateOfBirth; delete user.age;
+  if (req.body.password !== undefined) user.password = await hashPassword(password);
   saveUsers(users);
   addAuditLog('profile_updated', requester.id, 'user', user.id, {});
   const { password: omittedPassword, ...safeUser } = user;
@@ -557,7 +549,7 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
   const groups = loadGroups();
   const requests = loadRequests();
   const groupId = toId(req.params.groupId);
-  const userId = toId(req.headers['x-user-id']);
+  const userId = req.authUser.id;
 
   if (Number.isNaN(userId) || Number.isNaN(groupId)) {
     return res.status(400).json({ message: 'Invalid userId or groupId.' });
@@ -700,7 +692,7 @@ app.post('/api/groups/:groupId/join-requests/:requestId/reject', (req, res) => {
 app.post('/api/requests/group', (req, res) => {
   const users = loadUsers();
   const requests = loadRequests();
-  const requesterId = toId(req.headers['x-user-id']);
+  const requesterId = req.authUser.id;
   const requester = getUserById(users, requesterId);
 
   if (!requester) {
@@ -1711,6 +1703,7 @@ app.use((error, req, res, next) => {
 
 async function startServer() {
   try {
+    assertJwtSecret(jwtSecret);
     const database = await connectToMongoDB();
     await initializeMongoStore(database);
     await initializeChatMessages(database);
@@ -1719,6 +1712,7 @@ async function startServer() {
       loadUsers,
       loadGroups,
       loadChannels,
+      secret: jwtSecret,
     });
     httpServer.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);

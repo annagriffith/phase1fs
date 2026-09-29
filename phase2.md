@@ -121,9 +121,10 @@ The Angular application uses standalone components and route configuration in `s
 | SuperAdminPage | `src/app/pages/super-admin/super-admin.page.ts` | Users, reports, deletion workflows, audit log |
 | ChatRoomPage | `src/app/pages/chat-room/chat-room.page.ts` | Real-time text/image history, composer, presence notifications |
 | AuthenticatedShellComponent | `src/app/authenticated-shell.component.ts` | Shared authenticated navigation and role-aware links |
-| ApiService | `src/app/services/api.service.ts` | HTTP API methods and requester headers |
-| SessionService | `src/app/services/session.service.ts` | `currentUser` localStorage session handling |
-| SocketService | `src/app/services/socket.service.ts` | Socket connection, room actions, observables, listener cleanup |
+| ApiService | `src/app/services/api.service.ts` | HTTP API methods; requests receive bearer auth through the shared interceptor |
+| SessionService | `src/app/services/session.service.ts` | Password-free `currentUser` and JWT token localStorage session handling |
+| Auth interceptor | `src/app/services/auth.interceptor.ts` | Adds `Authorization: Bearer <token>` to API calls |
+| SocketService | `src/app/services/socket.service.ts` | JWT-authenticated socket connection, room actions, observables, listener cleanup |
 | authGuard | `src/app/auth.guard.ts` | Requires a local current user |
 | roleGuard | `src/app/auth.guard.ts` | Checks required route roles |
 | groupAdminGuard | `src/app/auth.guard.ts` | Checks group-specific `adminIds` through the API |
@@ -178,7 +179,7 @@ Purpose: user accounts and authentication/profile data.
 | --- | --- | --- |
 | `id` | number | Preserved Phase 1 numeric ID; unique |
 | `email` | string | Lowercase login email; unique |
-| `password` | string | Current Phase 1-compatible password value |
+| `password` | string | bcryptjs password hash; raw passwords are never stored |
 | `firstName`, `lastName` | string | Profile/display fields |
 | `dateOfBirth` | string (`YYYY-MM-DD`) | Canonical birth date; current age is derived for age restrictions |
 | `role` | string | `user` or `superAdmin` |
@@ -257,7 +258,7 @@ Representative image document:
 
 ## 9. REST API
 
-Protected requests identify the current user with the `x-user-id` header. Some existing methods also send `requesterId` in the body; the server rejects mismatched header/body identities. Passwords are omitted from user responses.
+Protected requests use `Authorization: Bearer <token>`. The signed token contains the numeric user ID as its subject. Express verifies its signature and expiry, then loads the current account from MongoDB for every request. Client-provided `x-user-id`, `requesterId`, or role values are not authentication and do not establish identity. Password hashes are omitted from user responses.
 
 ### Endpoint inventory
 
@@ -328,8 +329,8 @@ JSON mutation bodies use the fields shown by the route purpose. Group requests u
 Normal success responses are `200`; creation responses are commonly `201`. Common errors are:
 
 - `400`: invalid IDs, blank/oversized fields, invalid age, invalid color, unsupported image, or malformed request.
-- `401`: requester/authentication is missing.
-- `403`: the user is authenticated but not permitted.
+- `401`: bearer authentication is missing, invalid, expired, or refers to a deleted account.
+- `403`: the authenticated account is banned or lacks the required role, membership, or permission.
 - `404`: group, channel, user, request, or endpoint is missing.
 - `409`: duplicate email, duplicate pending request, or already-reviewed request.
 - `413`: image exceeds 5 MB.
@@ -355,7 +356,7 @@ Socket.IO is attached to the same HTTP server as Express. The room format is `ch
 | `socket-error` | Server -> Client | `{ code, message }` | User-friendly socket error |
 | `disconnect` | Socket lifecycle | None | Server handles leave notification |
 
-The server authenticates the socket using `socket.handshake.auth.userId`, then verifies group/channel membership and group bans before joining. Text messages are validated and stored before `chat-message` is emitted. Image messages are uploaded through REST, stored, and emitted through the same `chat-message` room event. Users in unrelated rooms do not receive the event.
+The client sends its signed JWT in `socket.handshake.auth.token`. Socket.IO verifies the token signature and loads the current account from MongoDB before accepting the connection. Channel membership is then checked before joining. Sender identity is derived from the authenticated socket, not message payload fields. Text messages are validated and stored before `chat-message` is emitted. Image messages are uploaded through authenticated REST, stored, and emitted through the same `chat-message` room event. Users in unrelated rooms do not receive the event.
 
 ## 11. Image Support
 
@@ -385,9 +386,17 @@ Express remains authoritative. It trims and bounds text, validates email, age, c
 
 ## 13. Authentication and Authorization
 
-Login remains the Phase 1-compatible email/password flow. Successful login returns a password-omitted user object, which `SessionService` stores as `currentUser` in localStorage. There are no JWT, OAuth, Firebase, or Passport tokens in this implementation.
+Login finds the normalized email in MongoDB and uses `bcryptjs.compare` against the stored hash. Successful login returns `{ user, token }`; the token is an HS256 JWT with the user ID subject, an issuer, and an eight-hour expiration. `SessionService` stores the password-free user and token in localStorage. Registration, first-Super-Admin setup, and profile password changes hash through the same bcrypt helper.
 
-Angular guards improve navigation UX, but Express checks every sensitive operation. The backend derives the requester from `x-user-id` and rejects mismatched body/header identities. Group Admin authority comes from the requested group's `adminIds`; Super Admin authority comes from the stored user's `role`.
+`JWT_SECRET` must be configured as an environment variable with at least 32 characters. The server fails startup clearly if it is missing or too short. `.env.example` contains only a placeholder; set a private random value in ignored `.env` for local development. Do not use the example value as a production secret.
+
+Reusable Express middleware verifies bearer tokens, obtains the subject, reloads that account from MongoDB, and attaches the verified user to the request. Only health, setup status, one-time setup, login, and registration are public. Every other `/api` route requires a valid token. Existing authorization remains separate: Super Admin operations check the database user's role, Group Admin operations check the current group's `adminIds`, and profile routes enforce that the authenticated user matches the target ID. Angular guards improve navigation UX only; backend checks are authoritative. Logout removes the user and token and disconnects the active chat socket.
+
+Socket.IO uses the same JWT secret and token verification rules. Socket identity is loaded from MongoDB at connection time, and sender fields are generated from that authenticated account. Passwords are stored with bcryptjs using 12 rounds, not plaintext or a general-purpose fast hash.
+
+Existing Phase 2 databases may still have plaintext password values. Before using the new login flow against an existing development database, set `MONGODB_DB` to the intended database and run `npm run migrate:passwords`. The script hashes only values that do not already match bcrypt format, prints counts only, and is safe to rerun. It refuses database names that look like test databases unless `--allow-test-database` is explicitly supplied. This change has not run the migration against the normal development database.
+
+The combined `npm start` development launcher creates a private, random JWT secret for that API process when `.env` does not define one; this development-only secret is not persisted and sessions end when the API restarts. For a stable local session secret, add a random `JWT_SECRET` to ignored `.env`. Running `npm run start:api` directly requires that value to be configured.
 
 ## 14. Real-Time Chat Workflow
 
@@ -413,9 +422,10 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Guards | `src/app/auth.guard.spec.ts` | Authentication and role redirects |
 | Registration validation | `src/app/pages/register/register.page.spec.ts` | Age and password validation messages |
 | Database bootstrap | `test/bootstrap.test.js` | Empty database creation, idempotency, and existing-admin preservation |
-| Backend REST/MongoDB | `test/backend.test.js` | Registration, login, profile, authorization, age, bans, requests, audit persistence |
+| Password migration | `test/password-migration.test.js` | Legacy hashing, preservation of existing hashes, count-only output, rerun safety |
+| Backend REST/MongoDB | `test/backend.test.js` | Registration, password hashes, bearer auth, forged/tampered token rejection, profile isolation, authorization, age, bans, requests, audit persistence |
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
-| Socket.IO | `test/backend.test.js` | Room join, authorization, message delivery, isolation, persistence, presence |
+| Socket.IO | `test/backend.test.js` | JWT socket auth, missing/tampered token rejection, authenticated sender identity, room join, delivery, isolation, persistence, presence |
 | E2E | `test/e2e.test.js` | Login, protected route, group navigation, chat, failed login |
 
 Commands actually configured in `package.json`:
@@ -425,12 +435,13 @@ npm test
 npm run test:frontend
 npm run test:bootstrap
 npm run test:backend
+npm run test:migration
 npm run test:e2e
 npm run test:all
 npm run build
 ```
 
-Backend and E2E suites use `betterchat_test`, seed deterministic records, and drop only that test database during teardown. The latest verified results were 9 frontend tests, 9 backend tests, and 2 E2E tests passing.
+Backend and E2E suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. Run `npm run test:all` for the complete suite.
 
 ## 16. Installation and Running
 

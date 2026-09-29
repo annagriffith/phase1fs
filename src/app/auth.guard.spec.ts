@@ -1,5 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
+import { firstValueFrom, Observable, of, throwError } from 'rxjs';
+import { ApiService } from './services/api.service';
+import { SessionService } from './services/session.service';
 import { authGuard, roleGuard } from './auth.guard';
 
 describe('route guards', () => {
@@ -9,7 +12,11 @@ describe('route guards', () => {
   beforeEach(() => {
     localStorage.clear();
     TestBed.configureTestingModule({
-      providers: [{ provide: Router, useValue: { parseUrl: (url: string) => url === '/login' ? loginUrl : dashboardUrl } }],
+      providers: [
+        { provide: Router, useValue: { parseUrl: (url: string) => url === '/login' ? loginUrl : dashboardUrl } },
+        { provide: ApiService, useValue: { getProfile: () => of({ id: 1 }) } },
+        SessionService,
+      ],
     });
   });
 
@@ -20,9 +27,21 @@ describe('route guards', () => {
     expect(TestBed.runInInjectionContext(() => authGuard(route, state))).toBe(loginUrl);
   });
 
-  it('allows an authenticated user through the auth guard', () => {
+  it('allows a token-backed user through after server profile validation', async () => {
     localStorage.setItem('currentUser', JSON.stringify({ id: 1, role: 'user' }));
-    expect(TestBed.runInInjectionContext(() => authGuard(route, state))).toBe(true);
+    localStorage.setItem('authToken', 'signed-token');
+    const result = TestBed.runInInjectionContext(() => authGuard(route, state));
+    expect(await firstValueFrom(result as Observable<unknown>)).toBe(true);
+  });
+
+  it('clears stale local authentication when server validation fails', async () => {
+    localStorage.setItem('currentUser', JSON.stringify({ id: 1, role: 'user' }));
+    localStorage.setItem('authToken', 'stale-token');
+    TestBed.overrideProvider(ApiService, { useValue: { getProfile: () => throwError(() => ({ status: 401 })) } });
+    const result = TestBed.runInInjectionContext(() => authGuard(route, state));
+    expect(await firstValueFrom(result as Observable<unknown>)).toBe(loginUrl);
+    expect(localStorage.getItem('currentUser')).toBeNull();
+    expect(localStorage.getItem('authToken')).toBeNull();
   });
 
   it('redirects a regular user away from Super Admin routes', () => {

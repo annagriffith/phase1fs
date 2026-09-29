@@ -264,11 +264,23 @@ export class LoginPage {
   ) {}
 
   ngOnInit(): void {
-    if (this.session.getCurrentUser()) {
-      void this.router.navigate(['/dashboard']);
+    const currentUser = this.session.getCurrentUser();
+    if (currentUser && this.session.getToken()) {
+      this.api.getProfile(currentUser.id).subscribe({
+        next: () => void this.router.navigate(['/dashboard']),
+        error: () => {
+          this.session.clear();
+          this.checkSetupStatus();
+        },
+      });
       return;
     }
 
+    this.session.clear();
+    this.checkSetupStatus();
+  }
+
+  private checkSetupStatus(): void {
     this.api.getSetupStatus().subscribe({
       next: ({ setupRequired }) => {
         if (setupRequired) {
@@ -290,8 +302,8 @@ export class LoginPage {
     }
 
     this.api.login(email, this.password).subscribe({
-      next: (user) => {
-        this.session.setCurrentUser(user);
+      next: ({ user, token }) => {
+        this.session.setSession(user, token);
         void this.router.navigate(['/dashboard']);
       },
       error: (error) => {

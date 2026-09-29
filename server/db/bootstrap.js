@@ -1,3 +1,5 @@
+const { hashPassword } = require('../passwords');
+
 function nextUserId(users) {
   return users.length ? Math.max(...users.map((user) => Number(user.id) || 0)) + 1 : 1;
 }
@@ -36,7 +38,7 @@ async function createFirstSuperAdmin(database, options = {}) {
   const user = {
     id: nextUserId(await users.find({}, { projection: { id: 1, _id: 0 } }).toArray()),
     email: adminEmail,
-    password: adminPassword,
+    password: await hashPassword(adminPassword),
     firstName,
     lastName,
     dateOfBirth: adminDateOfBirth,

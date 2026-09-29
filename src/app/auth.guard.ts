@@ -1,11 +1,56 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { catchError, map, of } from 'rxjs';
+import { catchError, map, of, switchMap } from 'rxjs';
 import { ApiService } from './services/api.service';
+import { SessionService } from './services/session.service';
+
+export const rootGuard: CanActivateFn = () => {
+  const api = inject(ApiService);
+  const router = inject(Router);
+  const session = inject(SessionService);
+
+  return api.getSetupStatus().pipe(
+    switchMap(({ setupRequired }) => {
+      if (setupRequired) {
+        session.clear();
+        return of(router.parseUrl('/setup'));
+      }
+
+      const user = session.getCurrentUser();
+      if (!user || !session.getToken()) {
+        session.clear();
+        return of(router.parseUrl('/login'));
+      }
+
+      return api.getProfile(user.id).pipe(
+        map(() => router.parseUrl('/dashboard')),
+        catchError(() => {
+          session.clear();
+          return of(router.parseUrl('/login'));
+        })
+      );
+    }),
+    catchError(() => of(router.parseUrl('/login')))
+  );
+};
 
 export const authGuard: CanActivateFn = () => {
-  const hasCurrentUser = localStorage.getItem('currentUser') !== null;
-  return hasCurrentUser || inject(Router).parseUrl('/login');
+  const api = inject(ApiService);
+  const router = inject(Router);
+  const session = inject(SessionService);
+  const user = session.getCurrentUser();
+  if (!user || !session.getToken()) {
+    session.clear();
+    return router.parseUrl('/login');
+  }
+
+  return api.getProfile(user.id).pipe(
+    map(() => true),
+    catchError(() => {
+      session.clear();
+      return of(router.parseUrl('/login'));
+    })
+  );
 };
 
 export const roleGuard: CanActivateFn = (route) => {
