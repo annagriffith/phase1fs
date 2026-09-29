@@ -14,9 +14,9 @@ import { SessionService } from '../../services/session.service';
       <section class="setup-panel">
         <div class="setup-card">
           <div class="setup-header">
-            <p class="eyebrow">Initial setup</p>
-            <h1>Create your first Super Admin</h1>
-            <p class="subtitle">This only happens once when the database is empty.</p>
+            <p class="eyebrow">Better Chat</p>
+            <h1>Welcome to Better Chat</h1>
+            <p class="subtitle">Create the first Super Admin to get started.</p>
           </div>
 
           <form class="setup-form" (ngSubmit)="submit()">
@@ -28,6 +28,11 @@ import { SessionService } from '../../services/session.service';
             <div class="form-group">
               <label for="email">Email</label>
               <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="admin@example.com" maxlength="254" required />
+            </div>
+
+            <div class="form-group">
+              <label for="dateOfBirth">Date of birth</label>
+              <input id="dateOfBirth" name="dateOfBirth" type="date" [(ngModel)]="dateOfBirth" required />
             </div>
 
             <div class="form-group">
@@ -176,6 +181,7 @@ import { SessionService } from '../../services/session.service';
 export class SetupPage {
   name = '';
   email = '';
+  dateOfBirth = '';
   password = '';
   confirmPassword = '';
   errorMessage = signal('');
@@ -212,8 +218,9 @@ export class SetupPage {
 
     const safeName = this.name.trim();
     const safeEmail = this.email.trim().toLowerCase();
+    const safeDateOfBirth = this.dateOfBirth.trim();
 
-    if (!safeName || !safeEmail || !this.password || !this.confirmPassword) {
+    if (!safeName || !safeEmail || !safeDateOfBirth || !this.password || !this.confirmPassword) {
       this.errorMessage.set('Please complete all fields.');
       return;
     }
@@ -234,8 +241,16 @@ export class SetupPage {
       return;
     }
 
+    const date = new Date(`${safeDateOfBirth}T00:00:00`);
+    const today = new Date();
+    const age = today.getFullYear() - date.getFullYear() - ((today.getMonth() < date.getMonth() || (today.getMonth() === date.getMonth() && today.getDate() < date.getDate())) ? 1 : 0);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(safeDateOfBirth) || Number.isNaN(date.getTime()) || date > today || age < 1 || age > 120) {
+      this.errorMessage.set('Date of birth must describe an age between 1 and 120.');
+      return;
+    }
+
     this.isSubmitting.set(true);
-    this.api.createFirstSuperAdmin({ name: safeName, email: safeEmail, password: this.password }).subscribe({
+    this.api.createFirstSuperAdmin({ name: safeName, email: safeEmail, dateOfBirth: safeDateOfBirth, password: this.password }).subscribe({
       next: () => {
         this.successMessage.set('Super Admin created. Redirecting to login...');
         this.isSubmitting.set(false);

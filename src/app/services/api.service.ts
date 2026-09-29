@@ -70,7 +70,7 @@ export class ApiService {
     return this.http.get<{ setupRequired: boolean }>(`${this.baseUrl}/setup/status`);
   }
 
-  createFirstSuperAdmin(payload: { name: string; email: string; password: string }): Observable<{ message: string }> {
+  createFirstSuperAdmin(payload: { name: string; email: string; dateOfBirth: string; password: string }): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`${this.baseUrl}/setup`, payload);
   }
 

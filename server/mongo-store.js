@@ -19,6 +19,7 @@ async function initializeMongoStore(database) {
   await Promise.all([
     getCollection(database, 'users').createIndex({ id: 1 }, { unique: true }),
     getCollection(database, 'users').createIndex({ email: 1 }, { unique: true }),
+    getCollection(database, 'users').createIndex({ role: 1 }, { unique: true, partialFilterExpression: { role: 'superAdmin' } }),
     getCollection(database, 'groups').createIndex({ id: 1 }, { unique: true }),
     getCollection(database, 'channels').createIndex({ id: 1 }, { unique: true }),
     getCollection(database, 'channels').createIndex({ groupId: 1 }),

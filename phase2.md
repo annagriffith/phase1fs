@@ -479,11 +479,13 @@ npm run start:frontend
 
 The backend normally uses `http://localhost:3000`; Angular normally uses `http://localhost:4200`. The server also accepts a `PORT` environment variable for isolated test startup.
 
-## 17. Database Bootstrapping
+## 17. First-Run Setup Flow
 
-After MongoDB connection and collection/index initialization, the server runs `server/db/bootstrap.js` before listening. If no document has `role: "superAdmin"`, it creates one using the current user schema and password representation. Values can be set with `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`, and `BOOTSTRAP_ADMIN_NAME`.
+The application does not auto-bootstrap a Super Admin during startup. Instead, the backend checks MongoDB for an existing user with `role: "superAdmin"` and exposes that through `GET /api/setup/status`.
 
-The operation is idempotent: an existing Super Admin is left unchanged. Bootstrap creates only the essential administrator and is separate from `npm run migrate` and deterministic `betterchat_test` test seeding.
+When the database is empty, the app directs the user to `/setup`, where they create the first administrator using the normal user form fields: Full Name, Email, Password, and Confirm Password. The server validates the input, ensures the email is unique, inserts a single `superAdmin` user into MongoDB, and returns success. A second attempt to create a Super Admin is rejected with a conflict response.
+
+This is the only supported path for creating the initial administrator. It is separate from migration scripts, demo data, and test seeding, and it does not create any additional Group Admins, groups, channels, or sample users.
 
 ## 18. Phase 2 Functional Requirements
 

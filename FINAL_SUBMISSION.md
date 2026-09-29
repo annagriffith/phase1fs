@@ -2,7 +2,7 @@
 
 ## Current Status
 
-The project uses Angular, Express, the official Node.js `mongodb` driver, Socket.IO, and Multer. The normal database is `betterchat`; automated tests use the separate `betterchat_test` database. No Mongoose implementation is present. An empty database bootstraps exactly one Super Admin using `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`, and `BOOTSTRAP_ADMIN_NAME` without overwriting an existing administrator.
+The project uses Angular, Express, the official Node.js `mongodb` driver, Socket.IO, and Multer. The normal database is `betterchat`; automated tests use the separate `betterchat_test` database. No Mongoose implementation is present. A fresh MongoDB database triggers the first-run setup flow, which creates exactly one Super Admin through `/setup` and does not overwrite an existing administrator.
 
 Profile images are implemented through `POST /api/users/:userId/profile-image`. The generated URL is persisted on the user document, displayed on the Profile page, returned in channel-user data, and displayed beside chat messages. Chat images continue to use `POST /api/chat/images` and the existing Socket.IO room broadcast.
 

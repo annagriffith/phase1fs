@@ -7,6 +7,14 @@ async function getSetupStatus(database) {
   return { setupRequired: !(await users.findOne({ role: 'superAdmin' })) };
 }
 
+function isValidDateOfBirth(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00`);
+  const today = new Date();
+  const age = today.getFullYear() - date.getFullYear() - ((today.getMonth() < date.getMonth() || (today.getMonth() === date.getMonth() && today.getDate() < date.getDate())) ? 1 : 0);
+  return !Number.isNaN(date.getTime()) && date <= today && age >= 1 && age <= 120;
+}
+
 async function createFirstSuperAdmin(database, options = {}) {
   const users = database.collection('users');
   const existingAdmin = await users.findOne({ role: 'superAdmin' });
@@ -15,7 +23,9 @@ async function createFirstSuperAdmin(database, options = {}) {
   const adminEmail = String(options.email || '').trim().toLowerCase();
   const adminPassword = String(options.password || '');
   const adminName = String(options.name || '').trim();
-  if (!adminEmail || !adminPassword || !adminName) throw new Error('Name, email, and password are required.');
+  const adminDateOfBirth = String(options.dateOfBirth || '').trim();
+  if (!adminEmail || !adminPassword || !adminName || !adminDateOfBirth) throw new Error('Name, email, date of birth, and password are required.');
+  if (!isValidDateOfBirth(adminDateOfBirth)) throw new Error('Date of birth must describe an age between 1 and 120.');
   const [firstName, ...lastNameParts] = adminName.split(/\s+/);
   const lastName = lastNameParts.join(' ') || 'Admin';
   const existingEmail = await users.findOne({ email: adminEmail });
@@ -29,7 +39,7 @@ async function createFirstSuperAdmin(database, options = {}) {
     password: adminPassword,
     firstName,
     lastName,
-    dateOfBirth: '1990-01-01',
+    dateOfBirth: adminDateOfBirth,
     role: 'superAdmin',
     banned: false,
   };
