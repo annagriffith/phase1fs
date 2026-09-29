@@ -54,12 +54,6 @@ import { SessionService } from '../../services/session.service';
             <p class="footer-text">Don't have an account? <a routerLink="/register">Sign up</a></p>
           </div>
 
-          <div class="demo-note" aria-label="Demo accounts for testing">
-            <small><strong>Demo accounts:</strong></small>
-            <small>Group Admin: user1@bettercampus.com / user123</small>
-            <small>Regular User: younguser@bettercampus.com / user123</small>
-            <small>Super Admin: superadmin@bettercampus.com / admin123</small>
-          </div>
         </div>
       </section>
     </main>
@@ -225,20 +219,6 @@ import { SessionService } from '../../services/session.service';
         text-decoration: underline;
       }
 
-      .demo-note {
-        background-color: #FEF3C7;
-        border: 1px solid #FCD34D;
-        border-radius: var(--radius-md);
-        padding: 12px 14px;
-      }
-
-      .demo-note small {
-        display: block;
-        font-size: 12px;
-        color: #78350F;
-        line-height: 1.5;
-      }
-
       .alert {
         padding: 12px 14px;
         border-radius: var(--radius-md);
@@ -282,6 +262,24 @@ export class LoginPage {
     private readonly router: Router,
     private readonly session: SessionService
   ) {}
+
+  ngOnInit(): void {
+    if (this.session.getCurrentUser()) {
+      void this.router.navigate(['/dashboard']);
+      return;
+    }
+
+    this.api.getSetupStatus().subscribe({
+      next: ({ setupRequired }) => {
+        if (setupRequired) {
+          void this.router.navigate(['/setup']);
+        }
+      },
+      error: () => {
+        this.errorMessage.set('Unable to check setup status right now.');
+      },
+    });
+  }
 
   login(): void {
     this.errorMessage.set('');

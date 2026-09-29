@@ -66,6 +66,14 @@ export class ApiService {
     return this.http.post<Omit<User, 'password'>>(`${this.baseUrl}/register`, payload);
   }
 
+  getSetupStatus(): Observable<{ setupRequired: boolean }> {
+    return this.http.get<{ setupRequired: boolean }>(`${this.baseUrl}/setup/status`);
+  }
+
+  createFirstSuperAdmin(payload: { name: string; email: string; password: string }): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${this.baseUrl}/setup`, payload);
+  }
+
   getProfile(userId: number): Observable<Omit<User, 'password'>> {
     return this.http.get<Omit<User, 'password'>>(`${this.baseUrl}/users/${userId}/profile`, { headers: this.asRequesterHeader(userId) });
   }
