@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { after, before, test } = require('node:test');
 const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const path = require('node:path');
 const { MongoClient } = require('mongodb');
 const { getSetupStatus, createFirstSuperAdmin } = require('../server/db/bootstrap');
@@ -36,17 +37,21 @@ async function request(pathname, options = {}) {
   return fetch(`${baseUrl}${pathname}`, options);
 }
 
+function startServer() {
+  return spawn(process.execPath, [path.join(root, 'server', 'server.js')], {
+    cwd: root,
+    env: { ...process.env, PORT: String(port), MONGODB_URI: 'mongodb://localhost:27017', MONGODB_DB: databaseName, JWT_SECRET: 'bootstrap-test-secret-at-least-32-characters-long' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
 before(async () => {
   client = new MongoClient('mongodb://localhost:27017');
   await client.connect();
   database = client.db(databaseName);
   await database.dropDatabase();
 
-  serverProcess = spawn(process.execPath, [path.join(root, 'server', 'server.js')], {
-    cwd: root,
-    env: { ...process.env, PORT: String(port), MONGODB_URI: 'mongodb://localhost:27017', MONGODB_DB: databaseName, JWT_SECRET: 'bootstrap-test-secret-at-least-32-characters-long' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  serverProcess = startServer();
 
   await waitForOutput(serverProcess, `http://localhost:${port}`);
 });
@@ -159,5 +164,26 @@ test('createFirstSuperAdmin refuses to overwrite an existing Super Admin', async
   const admins = await database.collection('users').find({ role: 'superAdmin' }).toArray();
   assert.equal(admins.length, 1);
   assert.equal(admins[0].email, 'replace@example.com');
+});
+
+test('setup remains complete and the first Super Admin can log in after backend restart', async () => {
+  serverProcess.kill();
+  await once(serverProcess, 'exit');
+
+  serverProcess = startServer();
+  await waitForOutput(serverProcess, `http://localhost:${port}`);
+
+  const status = await request('/api/setup/status');
+  assert.equal(status.status, 200);
+  assert.deepEqual(await status.json(), { setupRequired: false });
+  assert.equal(await database.collection('users').countDocuments({ role: 'superAdmin' }), 1);
+
+  const login = await request('/api/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'replace@example.com', password: 'replace-password' }),
+  });
+  assert.equal(login.status, 200);
+  assert.equal((await login.json()).user.role, 'superAdmin');
 });
 

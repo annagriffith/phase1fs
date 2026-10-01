@@ -15,8 +15,9 @@ import { SessionService } from '../../services/session.service';
         <div class="setup-card">
           <div class="setup-header">
             <p class="eyebrow">Better Chat</p>
-            <h1>Welcome to Better Chat</h1>
-            <p class="subtitle">Create the first Super Admin to get started.</p>
+            <h1>First-Time Setup</h1>
+            <p class="subtitle">Create the initial Super Admin to start Better Chat.</p>
+            <p class="setup-note">This setup is only available before the first Super Admin has been created.</p>
           </div>
 
           <form class="setup-form" (ngSubmit)="submit()">
@@ -109,6 +110,13 @@ import { SessionService } from '../../services/session.service';
         margin: 0;
         color: #475569;
         font-size: 15px;
+      }
+
+      .setup-note {
+        margin: 8px 0 0;
+        color: #64748b;
+        font-size: 13px;
+        line-height: 1.5;
       }
 
       .setup-form {
