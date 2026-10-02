@@ -39,8 +39,6 @@ function bearerTokenFromHeader(header) {
 function createAuthenticateRequest({ getDatabase, secret }) {
   const publicRoutes = new Set([
     'GET /test',
-    'GET /setup/status',
-    'POST /setup',
     'POST /login',
     'POST /register',
   ]);

@@ -17,7 +17,6 @@ let apiProcess;
 let frontendProcess;
 let browser;
 
-const superAdmin = { id: 1, email: 'e2e-super@example.com', password: 'password123', firstName: 'E2E', lastName: 'Super', dateOfBirth: '1990-01-01', role: 'superAdmin', banned: false };
 const user = { id: 3, email: 'e2e-member@example.com', password: 'password123', firstName: 'E2E', lastName: 'Member', dateOfBirth: '1998-01-01', role: 'user', banned: false };
 const group = { id: 30, name: 'E2E Group', description: 'End-to-end test group', minimumAge: 18, themeColor: '#2563eb', memberIds: [3], adminIds: [3], channelIds: [30], bannedUserIds: [] };
 const channel = { id: 30, groupId: 30, name: 'general', description: 'E2E channel', memberIds: [3] };
@@ -68,20 +67,6 @@ after(async () => {
 test('logs in, visits protected group pages, and sends a chat message', async () => {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const setupStatus = await fetch(`http://localhost:${apiPort}/api/setup/status`);
-  const status = await setupStatus.json();
-
-  if (status.setupRequired) {
-    await page.goto(`http://localhost:${frontendPort}/setup`);
-    await page.getByLabel('Full name').fill(superAdmin.firstName + ' ' + superAdmin.lastName);
-    await page.getByLabel('Email').fill(superAdmin.email);
-    await page.getByLabel('Date of birth').fill('1990-01-01');
-    await page.locator('#password').fill(superAdmin.password);
-    await page.locator('#confirmPassword').fill(superAdmin.password);
-    await page.getByRole('button', { name: 'Create Super Admin' }).click();
-    await page.waitForURL(`http://localhost:${frontendPort}/login`);
-  }
-
   await page.goto(`http://localhost:${frontendPort}/login`);
 
   await page.getByLabel('Email').fill(user.email);

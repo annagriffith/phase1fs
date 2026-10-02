@@ -18,7 +18,7 @@
 14. [Real-Time Chat Workflow](#14-real-time-chat-workflow)
 15. [Testing](#15-testing)
 16. [Installation and Running](#16-installation-and-running)
-17. [Database Bootstrapping](#17-database-bootstrapping)
+17. [Current Initialization](#17-current-initialization)
 18. [Phase 2 Functional Requirements](#18-phase-2-functional-requirements)
 19. [Current Screens and Storyboards](#19-current-screens-and-storyboards)
 20. [Phase 1 to Phase 2](#20-phase-1-to-phase-2)
@@ -386,11 +386,11 @@ Express remains authoritative. It trims and bounds text, validates email, age, c
 
 ## 13. Authentication and Authorization
 
-Login finds the normalized email in MongoDB and uses `bcryptjs.compare` against the stored hash. Successful login returns `{ user, token }`; the token is an HS256 JWT with the user ID subject, an issuer, and an eight-hour expiration. `SessionService` stores the password-free user and token in localStorage. Registration, first-Super-Admin setup, and profile password changes hash through the same bcrypt helper.
+Login finds the normalized email in MongoDB and uses `bcryptjs.compare` against the stored hash. Successful login returns `{ user, token }`; the token is an HS256 JWT with the user ID subject, an issuer, and an eight-hour expiration. `SessionService` stores the password-free user and token in localStorage. Registration and profile password changes hash through the same bcrypt helper.
 
 `JWT_SECRET` must be configured as an environment variable with at least 32 characters. The server fails startup clearly if it is missing or too short. `.env.example` contains only a placeholder; set a private random value in ignored `.env` for local development. Do not use the example value as a production secret.
 
-Reusable Express middleware verifies bearer tokens, obtains the subject, reloads that account from MongoDB, and attaches the verified user to the request. Only health, setup status, one-time setup, login, and registration are public. Every other `/api` route requires a valid token. Existing authorization remains separate: Super Admin operations check the database user's role, Group Admin operations check the current group's `adminIds`, and profile routes enforce that the authenticated user matches the target ID. Angular guards improve navigation UX only; backend checks are authoritative. Logout removes the user and token and disconnects the active chat socket.
+Reusable Express middleware verifies bearer tokens, obtains the subject, reloads that account from MongoDB, and attaches the verified user to the request. Only health, login, and registration are public. Every other `/api` route requires a valid token. Existing authorization remains separate: Super Admin operations check the database user's role, Group Admin operations check the current group's `adminIds`, and profile routes enforce that the authenticated user matches the target ID. Angular guards improve navigation UX only; backend checks are authoritative. Logout removes the user and token and disconnects the active chat socket.
 
 Socket.IO uses the same JWT secret and token verification rules. Socket identity is loaded from MongoDB at connection time, and sender fields are generated from that authenticated account. Passwords are stored with bcryptjs using 12 rounds, not plaintext or a general-purpose fast hash.
 
@@ -421,7 +421,6 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Session service | `src/app/services/session.service.spec.ts` | Session storage and malformed-session cleanup |
 | Guards | `src/app/auth.guard.spec.ts` | Authentication and role redirects |
 | Registration validation | `src/app/pages/register/register.page.spec.ts` | Age and password validation messages |
-| Database bootstrap | `test/bootstrap.test.js` | Empty database creation, idempotency, and existing-admin preservation |
 | Password migration | `test/password-migration.test.js` | Legacy hashing, preservation of existing hashes, count-only output, rerun safety |
 | Backend REST/MongoDB | `test/backend.test.js` | Registration, password hashes, bearer auth, forged/tampered token rejection, profile isolation, authorization, age, bans, requests, audit persistence |
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
@@ -433,7 +432,6 @@ Commands actually configured in `package.json`:
 ```powershell
 npm test
 npm run test:frontend
-npm run test:bootstrap
 npm run test:backend
 npm run test:migration
 npm run test:e2e
@@ -490,13 +488,9 @@ npm run start:frontend
 
 The backend normally uses `http://localhost:3000`; Angular normally uses `http://localhost:4200`. The server also accepts a `PORT` environment variable for isolated test startup.
 
-## 17. First-Run Setup Flow
+## 17. Current Initialization
 
-The application does not auto-bootstrap a Super Admin during startup. Instead, the backend checks MongoDB for an existing user with `role: "superAdmin"` and exposes that through `GET /api/setup/status`.
-
-When the database is empty, the app directs the user to `/setup`, where they create the first administrator using the normal user form fields: Full Name, Email, Password, and Confirm Password. The server validates the input, ensures the email is unique, inserts a single `superAdmin` user into MongoDB, and returns success. A second attempt to create a Super Admin is rejected with a conflict response.
-
-This is the only supported path for creating the initial administrator. It is separate from migration scripts, demo data, and test seeding, and it does not create any additional Group Admins, groups, channels, or sample users.
+The application starts with the existing MongoDB data configured by `MONGODB_DB`. Opening `/` follows the normal session flow: a valid JWT session is sent to the Dashboard, while a missing or invalid session is sent to Login. Super Admin accounts are existing database records; the application does not create administrator accounts automatically during startup.
 
 ## 18. Phase 2 Functional Requirements
 

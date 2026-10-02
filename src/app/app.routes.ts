@@ -1,6 +1,5 @@
 import { Routes } from '@angular/router';
 import { LoginPage } from './pages/login/login.page';
-import { SetupPage } from './pages/setup/setup.page';
 import { RegisterPage } from './pages/register/register.page';
 import { DashboardPage } from './pages/dashboard.page';
 import { ProfilePage } from './pages/profile/profile.page';
@@ -16,7 +15,6 @@ import { authGuard, groupAdminGuard, roleGuard, rootGuard } from './auth.guard';
 
 export const routes: Routes = [
 	{ path: '', pathMatch: 'full', canActivate: [rootGuard], component: LoginPage },
-	{ path: 'setup', component: SetupPage },
 	{ path: 'login', component: LoginPage },
 	{ path: 'register', component: RegisterPage },
 	{ path: 'dashboard', component: DashboardPage, canActivate: [authGuard] },

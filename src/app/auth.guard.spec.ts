@@ -8,13 +8,12 @@ import { authGuard, roleGuard, rootGuard } from './auth.guard';
 describe('route guards', () => {
   const loginUrl = { toString: () => '/login' };
   const dashboardUrl = { toString: () => '/dashboard' };
-  const setupUrl = { toString: () => '/setup' };
 
   beforeEach(() => {
     localStorage.clear();
     TestBed.configureTestingModule({
       providers: [
-        { provide: Router, useValue: { parseUrl: (url: string) => url === '/login' ? loginUrl : url === '/setup' ? setupUrl : dashboardUrl } },
+        { provide: Router, useValue: { parseUrl: (url: string) => url === '/login' ? loginUrl : dashboardUrl } },
         { provide: ApiService, useValue: { getProfile: () => of({ id: 1 }) } },
         SessionService,
       ],
@@ -24,23 +23,11 @@ describe('route guards', () => {
   const route = { data: {}, paramMap: { get: () => null } } as never;
   const state = {} as never;
 
-  it('sends a fresh database visitor to first-time setup', async () => {
-    TestBed.overrideProvider(ApiService, { useValue: { getSetupStatus: () => of({ setupRequired: true }) } });
-    const result = TestBed.runInInjectionContext(() => rootGuard(route, state));
-    expect(await firstValueFrom(result as Observable<unknown>)).toBe(setupUrl);
-  });
-
-  it('sends a logged-out visitor to login after setup is complete', async () => {
-    TestBed.overrideProvider(ApiService, { useValue: { getSetupStatus: () => of({ setupRequired: false }) } });
-    const result = TestBed.runInInjectionContext(() => rootGuard(route, state));
-    expect(await firstValueFrom(result as Observable<unknown>)).toBe(loginUrl);
-  });
-
   it('sends a token-backed visitor to dashboard after server validation', async () => {
     localStorage.setItem('currentUser', JSON.stringify({ id: 1, role: 'superAdmin' }));
     localStorage.setItem('authToken', 'signed-token');
     TestBed.overrideProvider(ApiService, {
-      useValue: { getSetupStatus: () => of({ setupRequired: false }), getProfile: () => of({ id: 1 }) },
+      useValue: { getProfile: () => of({ id: 1 }) },
     });
     const result = TestBed.runInInjectionContext(() => rootGuard(route, state));
     expect(await firstValueFrom(result as Observable<unknown>)).toBe(dashboardUrl);

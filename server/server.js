@@ -8,7 +8,6 @@ const multer = require('multer');
 const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
 const { assertJwtSecret, createAuthToken, createAuthenticateRequest } = require('./auth');
 const { hashPassword, verifyPassword } = require('./passwords');
-const { getSetupStatus, createFirstSuperAdmin } = require('./db/bootstrap');
 const { createChatSocketServer, initializeChatMessages, roomName } = require('./chat-socket');
 const {
   initializeMongoStore,
@@ -319,29 +318,6 @@ app.get('/api/test', (req, res) => {
   res.json({
     message: 'Better Chat server is working',
   });
-});
-
-app.get('/api/setup/status', async (req, res) => {
-  return res.json(await getSetupStatus(getMongoDatabase()));
-});
-
-app.post('/api/setup', async (req, res) => {
-  const name = String(req.body.name || '').trim();
-  const email = String(req.body.email || '').trim().toLowerCase();
-  const dateOfBirth = String(req.body.dateOfBirth || '').trim();
-  const password = String(req.body.password || '');
-  if (!isValidText(name, 1, 120) || !isValidEmail(email) || !isValidDateOfBirth(dateOfBirth) || password.length < 8 || password.length > 128) {
-    return res.status(400).json({ message: 'Enter a valid name, email, date of birth, and password.' });
-  }
-  try {
-    const result = await createFirstSuperAdmin(getMongoDatabase(), { name, email, dateOfBirth, password });
-    if (!result.created) return res.status(409).json({ message: 'Initial Super Admin setup is already complete.' });
-    readDataStore().users.push(result.user);
-    return res.status(201).json({ message: 'Super Admin created. You can now log in.' });
-  } catch (error) {
-    console.error(`[setup] ${error.message}`);
-    return res.status(error.code === 11000 ? 409 : 500).json({ message: error.code === 11000 ? 'Initial Super Admin setup is already complete.' : 'Setup could not be completed.' });
-  }
 });
 
 app.post('/api/login', async (req, res) => {

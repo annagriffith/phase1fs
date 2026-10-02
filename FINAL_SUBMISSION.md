@@ -2,7 +2,7 @@
 
 ## Current Status
 
-The project uses Angular, Express, the official Node.js `mongodb` driver, Socket.IO, and Multer. The normal database is `betterchat`; automated tests use the separate `betterchat_test` database. No Mongoose implementation is present. A fresh MongoDB database triggers the first-run setup flow, which creates exactly one Super Admin through `/setup` and does not overwrite an existing administrator.
+The project uses Angular, Express, the official Node.js `mongodb` driver, Socket.IO, and Multer. The normal database is `betterchat`; automated tests use the separate `betterchat_test` database. No Mongoose implementation is present. Super Admin accounts are existing database records and are not created automatically during application startup.
 
 Profile images are implemented through `POST /api/users/:userId/profile-image`. The generated URL is persisted on the user document, displayed on the Profile page, returned in channel-user data, and displayed beside chat messages. Chat images continue to use `POST /api/chat/images` and the existing Socket.IO room broadcast.
 
@@ -70,7 +70,7 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 | `src/app/auth.guard.ts` | auth/role/group guards | frontend navigation protection |
 | `src/app/services/session.service.ts` | session methods | current-user localStorage behavior |
 | `src/app/app.routes.ts` | routes | page-to-guard mapping |
-| `test/backend.test.js` | setup and integration tests | isolated DB, REST, upload, and Socket.IO coverage |
+| `test/backend.test.js` | integration tests | isolated DB, REST, upload, authorization, and Socket.IO coverage |
 | `test/e2e.test.js` | browser workflows | real login, protected route, group, and chat flow |
 | `phase2.md` | all sections | submitted technical documentation |
 
