@@ -186,7 +186,7 @@ Purpose: user accounts and authentication/profile data.
 | `banned` | boolean | Global banned flag |
 | `profileImageUrl` | string, optional | Generated `/uploads/...` URL for the user's profile image |
 
-Indexes: unique `id`, unique `email`.
+Indexes: unique `id`, unique `email`, and a partial unique `role` index allowing only one document with `role: "superAdmin"`.
 
 ### `groups`
 
@@ -326,7 +326,7 @@ Protected requests use `Authorization: Bearer <token>`. The signed token contain
 
 JSON mutation bodies use the fields shown by the route purpose. Group requests use `proposedName`, `description`, `minimumAge`, `themeColor`, and optional `message`. Channel mutations use `name` and `description`. Moderation/rejection requests use `reason` or `rejectionReason` as appropriate. Chat image uploads use multipart fields `image`, `groupId`, `channelId`, and optional `caption`; profile image uploads use multipart field `image`.
 
-The inventory above lists every current API route with its general purpose and authorization. It is not yet a complete per-route contract: each row does not separately enumerate all path/query parameters, exact JSON schema, success response shape, and route-specific error responses. These general conventions are not a substitute for those missing route-by-route details. `POST /api/groups` returns `405 Method Not Allowed`.
+The inventory above lists every current API route with its general purpose and authorization. It is a high-level inventory rather than a complete per-route contract: rows do not separately enumerate all path/query parameters, exact JSON schemas, success response shapes, and route-specific error responses. These general conventions are not a substitute for those missing route-by-route details. `POST /api/groups` returns `405 Method Not Allowed`.
 
 Normal success responses are `200`; creation responses are commonly `201`. Common errors are:
 
@@ -366,13 +366,13 @@ The client sends its signed JWT in `socket.handshake.auth.token`. Socket.IO veri
 
 1. Angular validates the selected file type and 5 MB size limit for profile images and chat images.
 2. `ApiService.uploadChatImage` sends multipart form data to `POST /api/chat/images`.
-3. Multer writes a temporary generated UUID filename under `server/uploads/`.
-4. The server checks the actual file signature for JPEG, PNG, GIF, or WebP rather than trusting the browser MIME type alone.
-5. The server verifies user, group, channel, membership, and ban rules.
-6. The file is renamed to a generated UUID with the detected safe extension.
+3. Multer checks the declared MIME type and writes a temporary generated UUID filename under `server/uploads/`.
+4. The server validates IDs, caption, authenticated user, group/channel membership, and ban rules.
+5. The server checks the actual file signature for JPEG, PNG, GIF, or WebP rather than trusting the browser MIME type alone.
+6. The file is renamed to a generated UUID with the detected safe extension; rejected temporary files are removed.
 7. MongoDB stores an `image` message document with the generated `/uploads/...` URL and metadata.
 8. Socket.IO broadcasts the completed message to the existing channel room.
-9. Angular renders the image with bounded dimensions, alt text, caption support, and an unavailable-image fallback.
+9. Angular resolves relative image URLs against the selected API origin, and renders bounded dimensions, alt text, caption support, and an unavailable-image fallback.
 
 Profile images use the same secure upload path. The generated URL is stored on the user document, shown on the Profile page, returned in authorized channel-user data, and included beside chat messages as `senderProfileImageUrl`.
 
@@ -431,7 +431,7 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Backend REST/MongoDB | `test/backend.test.js` | Registration, password hashes, bearer auth, forged/tampered token rejection, profile isolation, authorization, age, bans, requests, audit persistence |
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
 | Socket.IO | `test/backend.test.js` | JWT socket auth, missing/tampered token rejection, authenticated sender identity, room join, delivery, isolation, persistence, presence |
-| E2E | `test/e2e.test.js` | Browser registration/auth/logout/route protection, profile/image workflows, group membership and channel management, moderation, two-user chat and persistence, and role authorization |
+| E2E | `test/e2e.test.js` | Desktop/mobile browser registration/auth/logout/route protection, profile/image workflows and image decoding, group membership/channel management/moderation, two-user typing/text/image chat and persistence, and role authorization |
 
 Commands actually configured in `package.json`:
 
@@ -477,7 +477,7 @@ The legacy JSON source remains at `server/data/data.json` for the explicit Phase
 npm run migrate
 ```
 
-The migration preserves numeric IDs and is designed to be rerunnable without duplicating records.
+The migration preserves numeric IDs and is rerunnable: source documents replace matching MongoDB documents with the same numeric ID, and records absent from the JSON source are not deleted. Banned email addresses are upserted by email.
 
 ### Run
 
@@ -530,7 +530,31 @@ The application starts with the existing MongoDB data configured by `MONGODB_DB`
 | Super Admin | Super Admin | Manage system requests | Users, reports, deletions, audit logs |
 | Chat Room | Authorized channel members | Real-time conversation | Read history, send text, attach image |
 
-The repository contains design/storyboard assets at `design/storyboards/sb.png` and `design/desktop/11.png`, `design/desktop/22.png`, and `design/desktop/33.png`. These are design boards, not verified runtime screenshots. **Manual documentation TODO:** capture current desktop and mobile screenshots of Login, Dashboard, Groups, Group Overview, Group Admin, Super Admin, and Chat Room if screenshots are required for submission.
+The original Phase 1 design boards remain at `design/storyboards/sb.png` and `design/desktop/11.png`, `design/desktop/22.png`, and `design/desktop/33.png`. Revised implemented flows are documented in [design/storyboards/phase2-current-flows.md](design/storyboards/phase2-current-flows.md). Real Chromium screenshots captured by `test/e2e.test.js` are stored in `design/submission-screenshots/` at the Playwright desktop viewport. They use the isolated seeded test application, not the live database.
+
+| Runtime screen/state | Capture |
+| --- | --- |
+| Login | [01-login.png](design/submission-screenshots/01-login.png) |
+| Registration | [02-registration.png](design/submission-screenshots/02-registration.png) |
+| Dashboard | [03-dashboard.png](design/submission-screenshots/03-dashboard.png) |
+| Groups | [04-groups.png](design/submission-screenshots/04-groups.png) |
+| Group overview and channels | [05-group-overview.png](design/submission-screenshots/05-group-overview.png) |
+| Chat typing and live members | [06-chat-typing-live-members.png](design/submission-screenshots/06-chat-typing-live-members.png) |
+| Two-user text chat | [07-chat-two-user-text.png](design/submission-screenshots/07-chat-two-user-text.png) |
+| Profile and image | [08-profile.png](design/submission-screenshots/08-profile.png) |
+| Group Admin and channel controls | [09-group-admin.png](design/submission-screenshots/09-group-admin.png) |
+| Group moderation | [10-group-admin-moderation.png](design/submission-screenshots/10-group-admin-moderation.png) |
+| Chat image and sender avatar | [11-chat-image-and-avatar.png](design/submission-screenshots/11-chat-image-and-avatar.png) |
+| Super Admin | [12-super-admin.png](design/submission-screenshots/12-super-admin.png) |
+
+Mobile viewport captures (390 x 844) also verify no document-level horizontal overflow on login, dashboard, groups, and chat:
+
+| Mobile screen | Capture |
+| --- | --- |
+| Login | [mobile-01-login.png](design/submission-screenshots/mobile-01-login.png) |
+| Dashboard | [mobile-02-dashboard.png](design/submission-screenshots/mobile-02-dashboard.png) |
+| Groups | [mobile-03-groups.png](design/submission-screenshots/mobile-03-groups.png) |
+| Chat and live members | [mobile-04-chat.png](design/submission-screenshots/mobile-04-chat.png) |
 
 ## 20. Phase 1 to Phase 2
 
@@ -560,7 +584,6 @@ The repository contains design/storyboard assets at `design/storyboards/sb.png` 
 - The in-memory Mongo store snapshot serializes collection writes; it is suitable for this assignment but is not a full transaction/repository layer.
 - Chat history loads the latest 100 messages; pagination is not implemented.
 - Uploaded files use local server disk storage, so a multi-server deployment would need shared/object storage.
-- Image URLs use the local development host in the Angular client.
+- Relative image URLs use the local API origin selected for the frontend (port 3000 normally, 3100 in the isolated E2E setup).
 - The Socket.IO CORS setting is permissive for local development.
-- E2E tests use real browser interactions for registration/authentication, profile and image workflows, group membership/admin actions, moderation, two-user chat, and persistence. Backend integration tests additionally cover upload validation and REST/socket authorization cases.
-- The repository does not contain submission screenshots yet; see the storyboard TODO above.
+- E2E tests use real browser interactions for registration/authentication, profile and image workflows, group membership/admin actions, moderation, two-user chat, typing, and persistence. Backend integration tests additionally cover upload validation and REST/socket authorization cases.

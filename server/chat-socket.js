@@ -55,6 +55,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
   io.on('connection', (socket) => {
     let activeChannel = null;
 
+    // A socket has one active room; event handlers recheck membership and derive sender identity from socket.userId.
     const leaveActiveChannel = (broadcastEvent) => {
       if (!activeChannel) return;
       const previous = activeChannel;

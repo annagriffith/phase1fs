@@ -236,6 +236,17 @@ test('persists a valid group request and audit log in MongoDB', async () => {
 });
 
 test('rejects invalid and unauthorized image uploads', async () => {
+  const fs = require('node:fs');
+  const uploadsPath = path.join(root, 'server', 'uploads');
+  const temporaryUploadsBefore = fs.readdirSync(uploadsPath).filter((filename) => filename.endsWith('.upload'));
+  const invalidIdForm = new FormData();
+  invalidIdForm.append('image', new Blob([Buffer.from('invalid route identifiers')], { type: 'image/png' }), 'invalid-ids.png');
+  invalidIdForm.append('groupId', 'not-a-group');
+  invalidIdForm.append('channelId', '10');
+  const invalidIds = await request('/api/chat/images', withUser(3, { method: 'POST', body: invalidIdForm }));
+  assert.equal(invalidIds.status, 400);
+  assert.deepEqual(fs.readdirSync(uploadsPath).filter((filename) => filename.endsWith('.upload')), temporaryUploadsBefore);
+
   const badForm = new FormData();
   badForm.append('image', new Blob(['not an image'], { type: 'text/plain' }), 'bad.txt');
   badForm.append('groupId', '10');

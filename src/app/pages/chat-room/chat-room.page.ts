@@ -472,7 +472,9 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   }
 
   imageUrl(url: string): string {
-    return url.startsWith('http') ? url : `http://localhost:3000${url}`;
+    if (url.startsWith('http')) return url;
+    const apiPort = typeof window !== 'undefined' && window.location.port === '4201' ? 3100 : 3000;
+    return `http://localhost:${apiPort}${url}`;
   }
 
   markImageFailed(message: { imageFailed?: boolean }): void {

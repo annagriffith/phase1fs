@@ -391,6 +391,7 @@ export class SuperAdminPage {
     this.reasonDialog.set({ id: requestId, type: 'account' });
   }
 
+  // Dispatch the validated reason to the matching group- or account-deletion workflow.
   submitReason(): void {
     const storedUser = localStorage.getItem('currentUser');
     const userId = storedUser ? Number((JSON.parse(storedUser) as User).id) : 0;

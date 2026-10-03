@@ -482,6 +482,7 @@ export class GroupAdminPage implements OnInit {
     });
   }
 
+  // Member reports are scoped to this group and reviewed by its Group Admins.
   reportMember(userId: number): void {
     if (!this.requesterId || !this.group) return;
     this.openReasonDialog('Reason for reporting this user to the Super Admin', (reason) => this.api.reportUser(this.group!.id, userId, this.requesterId!, reason).subscribe({

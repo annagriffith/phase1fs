@@ -299,5 +299,9 @@ export class ProfilePage implements OnInit {
     });
   }
 
-  imageUrl(url: string): string { return url.startsWith('http') ? url : `http://localhost:3000${url}`; }
+  imageUrl(url: string): string {
+    if (url.startsWith('http')) return url;
+    const apiPort = typeof window !== 'undefined' && window.location.port === '4201' ? 3100 : 3000;
+    return `http://localhost:${apiPort}${url}`;
+  }
 }

@@ -19,6 +19,7 @@ function readJsonData() {
 }
 
 async function upsertByNumericId(collection, documents) {
+  // Matching IDs are replaced from the legacy source; MongoDB-only records are left intact.
   for (const document of documents) {
     await collection.replaceOne({ id: document.id }, document, { upsert: true });
   }

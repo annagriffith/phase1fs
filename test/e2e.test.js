@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { after, before, test } = require('node:test');
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const { MongoClient } = require('mongodb');
@@ -13,6 +14,7 @@ const apiPort = 3100;
 const frontendPort = 4201;
 const frontendUrl = `http://127.0.0.1:${frontendPort}`;
 const apiUrl = `http://127.0.0.1:${apiPort}/api`;
+const screenshotDirectory = path.join(root, 'design', 'submission-screenshots');
 
 let mongoClient;
 let database;
@@ -95,18 +97,8 @@ const seedChannels = [
   { id: 2002, groupId: 2002, name: 'ops', description: 'Second group chat', memberIds: [1004] },
 ];
 
-function tinyPngFixture() {
-  return Buffer.from([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
-    0x89, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41,
-    0x54, 0x78, 0x9c, 0x63, 0xf8, 0xff, 0xff, 0x3f,
-    0x00, 0x05, 0xfe, 0x02, 0x02, 0x9b, 0x77, 0x06,
-    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
-    0xae, 0x42, 0x60, 0x82,
-  ]);
+function submissionImageFixture() {
+  return fs.readFileSync(path.join(root, 'design', 'desktop', '11.png'));
 }
 
 async function waitForHttp(url, timeout = 30000) {
@@ -123,6 +115,27 @@ async function waitForHttp(url, timeout = 30000) {
 
 async function waitForText(page, text, timeout = 20000) {
   await page.getByText(text, { exact: false }).first().waitFor({ state: 'visible', timeout });
+}
+
+async function captureSubmissionScreenshot(page, filename) {
+  fs.mkdirSync(screenshotDirectory, { recursive: true });
+  await page.screenshot({ path: path.join(screenshotDirectory, filename), fullPage: true });
+}
+
+async function removeE2EUploads() {
+  if (!database) return;
+  const [users, messages] = await Promise.all([
+    database.collection('users').find({ profileImageUrl: { $type: 'string' } }, { projection: { profileImageUrl: 1 } }).toArray(),
+    database.collection('chatMessages').find({ type: 'image' }, { projection: { imageUrl: 1 } }).toArray(),
+  ]);
+  const urls = [...users.map((user) => user.profileImageUrl), ...messages.map((message) => message.imageUrl)];
+  for (const url of new Set(urls)) {
+    const filename = path.basename(url || '');
+    if (!/^\w{8}-\w{4}-\w{4}-\w{4}-\w{12}\.(jpg|png|gif|webp)$/.test(filename)) continue;
+    await fs.promises.unlink(path.join(root, 'server', 'uploads', filename)).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+  }
 }
 
 async function login(page, email, password) {
@@ -145,6 +158,8 @@ async function logout(page) {
 
 async function registerAndLogin(page, firstName, lastName, email, password, dob) {
   await page.goto(`${frontendUrl}/register`);
+  await waitForText(page, 'Create Account');
+  await captureSubmissionScreenshot(page, '02-registration.png');
   await page.locator('#firstName').fill(firstName);
   await page.locator('#lastName').fill(lastName);
   await page.locator('#email').fill(email);
@@ -200,6 +215,7 @@ after(async () => {
   await browser?.close();
   if (frontendProcess && !frontendProcess.killed) frontendProcess.kill();
   if (apiProcess && !apiProcess.killed) apiProcess.kill();
+  await removeE2EUploads();
   await database?.dropDatabase();
   await mongoClient?.close();
 });
@@ -210,6 +226,7 @@ test('authentication flow: invalid login, registration, valid login, logout, and
 
   await page.goto(`${frontendUrl}/login`);
   await waitForText(page, 'Welcome Back');
+  await captureSubmissionScreenshot(page, '01-login.png');
   await page.locator('#email').fill('missing@fake.test');
   await page.locator('#password').fill('WrongPass123');
   await page.getByRole('button', { name: 'Sign In' }).click();
@@ -219,6 +236,7 @@ test('authentication flow: invalid login, registration, valid login, logout, and
   const password = 'Password123!';
   await registerAndLogin(page, 'E2E', 'Register', uniqueEmail, password, '2000-05-20');
   await waitForText(page, 'Welcome back, E2E');
+  await captureSubmissionScreenshot(page, '03-dashboard.png');
 
   await page.goto(`${frontendUrl}/super-admin`);
   await page.waitForURL(`${frontendUrl}/dashboard`);
@@ -249,17 +267,27 @@ test('regular user can edit profile, upload a profile image, and cannot access a
   await page.locator('#profile-image').setInputFiles({
     name: 'avatar.png',
     mimeType: 'image/png',
-    buffer: tinyPngFixture(),
+    buffer: submissionImageFixture(),
   });
   await waitForText(page, 'Profile image updated.');
   await page.locator('img.profile-avatar').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page.locator('img.profile-avatar').evaluate((image) => image.decode());
+  assert.ok(await page.locator('img.profile-avatar').evaluate((image) => image.naturalWidth > 0));
+  await captureSubmissionScreenshot(page, '08-profile.png');
 
+  await page.locator('#firstName').fill('E2E');
+  await page.locator('#lastName').fill('Alpha');
+  await page.locator('#dateOfBirth').fill('1995-02-21');
   await page.locator('#password').fill('Password123!');
   await page.getByRole('button', { name: 'Save Changes' }).click();
   await waitForText(page, 'Profile updated.');
 
   await page.goto(`${frontendUrl}/groups`);
   await waitForText(page, 'E2E Test Group');
+  await captureSubmissionScreenshot(page, '04-groups.png');
+  await page.goto(`${frontendUrl}/groups/2001`);
+  await waitForText(page, 'E2E Test Group');
+  await captureSubmissionScreenshot(page, '05-group-overview.png');
 
   await page.goto(`${frontendUrl}/super-admin`);
   await page.waitForURL(`${frontendUrl}/dashboard`);
@@ -303,6 +331,7 @@ test('group membership approval, channel management, and reporting work', async 
   await adminPage.getByLabel('New channel description').fill('E2E channel management check');
   await adminPage.getByRole('button', { name: 'Create Channel' }).click();
   await waitForText(adminPage, 'e2e-events');
+  await captureSubmissionScreenshot(adminPage, '09-group-admin.png');
 
   const gammaMember = adminPage.locator('.member-row').filter({ hasText: 'E2E Gamma' });
   await gammaMember.getByRole('button', { name: 'Report User' }).click();
@@ -314,6 +343,7 @@ test('group membership approval, channel management, and reporting work', async 
   await adminPage.reload();
   await waitForText(adminPage, 'Group Administration');
   await adminPage.locator('details.admin-section').filter({ hasText: 'Pending Reports' }).locator('summary').click();
+  await captureSubmissionScreenshot(adminPage, '10-group-admin-moderation.png');
   const pendingReportRow = adminPage.locator('.request-row').filter({ hasText: 'E2E moderation report' });
   await pendingReportRow.getByRole('button', { name: 'Approve' }).click();
   await adminPage.getByText('No pending reports.').waitFor({ state: 'visible', timeout: 15000 });
@@ -341,6 +371,11 @@ test('chat access and real-time messaging work across two browser contexts', asy
   await waitForText(pageA, '# general');
   await waitForText(pageB, '# general');
 
+  await pageA.locator('input[name="message"]').fill('typing status check');
+  await pageB.locator('.typing-indicator').getByText('E2E Alpha is typing...').waitFor({ state: 'visible', timeout: 10000 });
+  await captureSubmissionScreenshot(pageB, '06-chat-typing-live-members.png');
+  await pageA.locator('input[name="message"]').fill('');
+
   const textA = `e2e-text-${runId}-A`;
   const textB = `e2e-text-${runId}-B`;
 
@@ -353,6 +388,7 @@ test('chat access and real-time messaging work across two browser contexts', asy
   await pageB.getByRole('button', { name: 'Send' }).click();
   await waitForText(pageB, textB);
   await waitForText(pageA, textB);
+  await captureSubmissionScreenshot(pageB, '07-chat-two-user-text.png');
 
   await pageA.reload();
   await pageA.waitForLoadState('networkidle');
@@ -390,7 +426,7 @@ test('profile image and chat image upload appear in the UI and remain after refr
   await pageA.locator('#profile-image').setInputFiles({
     name: 'avatar.png',
     mimeType: 'image/png',
-    buffer: tinyPngFixture(),
+    buffer: submissionImageFixture(),
   });
   await waitForText(pageA, 'Profile image updated.');
 
@@ -401,7 +437,7 @@ test('profile image and chat image upload appear in the UI and remain after refr
   await waitForText(pageB, '# general');
 
   const imageCaption = `e2e-image-${runId}`;
-  const imageUpload = { name: 'chat-image.png', mimeType: 'image/png', buffer: tinyPngFixture() };
+  const imageUpload = { name: 'chat-image.png', mimeType: 'image/png', buffer: submissionImageFixture() };
 
   await pageA.locator('label.attach-button input[type="file"]').setInputFiles(imageUpload);
   await pageA.locator('input[name="message"]').fill(imageCaption);
@@ -410,9 +446,14 @@ test('profile image and chat image upload appear in the UI and remain after refr
   await waitForText(pageA, imageCaption);
   await waitForText(pageB, imageCaption);
   await pageB.locator('img.chat-image').first().waitFor({ state: 'visible', timeout: 20000 });
+  await pageB.locator('img.chat-image').first().evaluate((image) => image.decode());
   const deliveredImageMessage = pageB.locator('.messages p').filter({ hasText: imageCaption });
   await deliveredImageMessage.locator('img.message-avatar').waitFor({ state: 'visible', timeout: 15000 });
+  await deliveredImageMessage.locator('img.message-avatar').evaluate((image) => image.decode());
+  assert.ok(await pageB.locator('img.chat-image').first().evaluate((image) => image.naturalWidth > 0));
+  assert.ok(await deliveredImageMessage.locator('img.message-avatar').evaluate((image) => image.naturalWidth > 0));
   assert.match(await deliveredImageMessage.locator('img.message-avatar').getAttribute('src'), /\/uploads\//);
+  await captureSubmissionScreenshot(pageB, '11-chat-image-and-avatar.png');
 
   await pageA.reload();
   await pageA.waitForLoadState('networkidle');
@@ -439,6 +480,7 @@ test('super admin page loads and restricted access is enforced', async () => {
   await waitForText(page, 'Super Admin');
   await waitForText(page, 'Users');
   await page.locator('details.admin-panel').filter({ hasText: 'Users' }).locator('summary').click();
+  await captureSubmissionScreenshot(page, '12-super-admin.png');
   await page.getByRole('button', { name: 'View' }).first().click();
   await page.getByRole('dialog').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Close user details' }).click();
@@ -447,6 +489,35 @@ test('super admin page loads and restricted access is enforced', async () => {
   await login(page, 'e2e-user-b@example.com', 'Password123!');
   await page.goto(`${frontendUrl}/super-admin`);
   await page.waitForURL(`${frontendUrl}/dashboard`);
+
+  await page.close();
+  await context.close();
+});
+
+test('mobile layout keeps key user pages within the viewport', async () => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+
+  await page.goto(`${frontendUrl}/login`);
+  await waitForText(page, 'Welcome Back');
+  await captureSubmissionScreenshot(page, 'mobile-01-login.png');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+
+  await login(page, 'e2e-user-b@example.com', 'Password123!');
+  await captureSubmissionScreenshot(page, 'mobile-02-dashboard.png');
+  await page.goto(`${frontendUrl}/groups`);
+  await waitForText(page, 'E2E Test Group');
+  await captureSubmissionScreenshot(page, 'mobile-03-groups.png');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+
+  await page.goto(`${frontendUrl}/chat-room/2001/2001`);
+  await waitForText(page, '# general');
+  await captureSubmissionScreenshot(page, 'mobile-04-chat.png');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
 
   await page.close();
   await context.close();

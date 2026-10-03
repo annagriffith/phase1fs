@@ -46,6 +46,7 @@ function readDataStore() {
   return state;
 }
 
+// Persist immutable collection snapshots in order; this is whole-collection replacement, not a transaction.
 function queueCollectionSave(database, name, documents) {
   const snapshot = documents.map((document) => ({ ...document }));
   pendingWrites = pendingWrites.then(async () => {

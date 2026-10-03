@@ -175,6 +175,7 @@ function addAuditLog(action, actorUserId, targetType, targetId, details) {
   saveAuditLogs(auditLogs);
 }
 
+// Trust the file signature rather than the client-supplied MIME type or extension.
 function detectImageType(buffer) {
   if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return { extension: 'jpg', mimeType: 'image/jpeg' };
   if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { extension: 'png', mimeType: 'image/png' };
@@ -201,7 +202,10 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
   const caption = String(req.body.caption || '').trim();
 
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
-  if (Number.isNaN(groupId) || Number.isNaN(channelId)) return res.status(400).json({ message: 'Invalid group or channel.' });
+  if (Number.isNaN(groupId) || Number.isNaN(channelId)) {
+    if (req.file?.path) await fs.promises.unlink(req.file.path).catch(() => undefined);
+    return res.status(400).json({ message: 'Invalid group or channel.' });
+  }
   if (!req.file) return res.status(400).json({ message: 'Please select a JPEG, PNG, GIF or WebP image.' });
   if (caption.length > 500) {
     await fs.promises.unlink(req.file.path).catch(() => undefined);

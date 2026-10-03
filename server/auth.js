@@ -36,6 +36,7 @@ function bearerTokenFromHeader(header) {
   return match ? match[1] : null;
 }
 
+// Revalidate the token subject against MongoDB on each request so deleted or banned users lose access immediately.
 function createAuthenticateRequest({ getDatabase, secret }) {
   const publicRoutes = new Set([
     'GET /test',

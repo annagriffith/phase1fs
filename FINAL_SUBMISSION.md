@@ -95,7 +95,7 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 - [x] REST API is documented
 - [x] Socket.IO events are documented
 - [x] Repository structure and version-control approach are documented
-- [ ] Capture submission screenshots if required
+- [x] Capture desktop/mobile application screenshots and document their paths in `phase2.md`
 - [ ] Export `phase2.md` to the required PDF documentation file
 - [ ] Add tutor/teaching staff as a GitHub collaborator if the repository is private
 - [ ] Prepare the final GitHub repository link
