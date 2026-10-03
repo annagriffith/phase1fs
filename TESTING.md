@@ -26,12 +26,12 @@ npm run test:all
 
 ## Coverage
 
-The frontend suite checks session persistence and malformed-session cleanup, authentication and role guards, and registration validation.
+The frontend suite uses Vitest, jsdom, Angular TestBed, and mocked API/socket dependencies. It covers session persistence, auth and role guards, login/register behavior, dashboard role UI, profile validation/update, groups/filtering/join requests, group and request views, admin actions, and chat history/send behavior.
 
-The backend suite starts the real Express/Socket.IO server on port `3100`, seeds deterministic users/groups/channels in `betterchat_test`, and clears that database during teardown. It covers registration and duplicate email conflicts, login, profile validation, profile-image persistence, authorization, minimum-age and ban rules, group requests and audit persistence, image upload validation/metadata/broadcasting, Socket.IO room authorization, same-room messaging, room isolation, and presence events.
+The backend suite starts the real Express/Socket.IO server on port `3100`, seeds deterministic users/groups/channels in `betterchat_test`, and drops that database during setup and teardown. It covers registration and duplicate email conflicts, login, profile validation, profile-image persistence, authorization, minimum-age and ban rules, group requests and audit persistence, image upload validation/metadata/broadcasting, Socket.IO authentication, same-room messaging, room isolation, authenticated sender identity, persistence, and presence events.
 
 The migration suite checks safe, idempotent bcrypt migration of legacy password records in a dedicated test database.
 
-The E2E suite starts the real backend against `betterchat_test` and Angular dev server on port `4200`. It covers login, protected-route redirects, group navigation, and sending a chat message. It cleans the test database and terminates child processes after completion.
+The E2E suite starts the real backend against `betterchat_test` on port `3100` and Angular dev server on port `4201`. It uses real browser form entry/clicks, separate browser contexts, actual REST and Socket.IO integration, and UI assertions for registration, login/logout, protected routes, profile editing and images, group membership approval, channel creation, group moderation, two-user chat, and text/image persistence after refresh. It cleans only `betterchat_test` and terminates only the child processes it spawned.
 
-No suite drops or clears the normal `betterchat` database.
+No suite drops or clears the normal `betterchat` database. The backend and E2E suites share `betterchat_test` and API port `3100`; do not run those suites concurrently. The E2E frontend port is `4201`, so the normal frontend on `4200` is not used.

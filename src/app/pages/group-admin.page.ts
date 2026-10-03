@@ -485,7 +485,7 @@ export class GroupAdminPage implements OnInit {
   reportMember(userId: number): void {
     if (!this.requesterId || !this.group) return;
     this.openReasonDialog('Reason for reporting this user to the Super Admin', (reason) => this.api.reportUser(this.group!.id, userId, this.requesterId!, reason).subscribe({
-      next: () => { this.feedback.set('Report submitted to the Super Admin.'); },
+      next: () => { this.feedback.set('Report submitted for Group Admin review.'); },
       error: (error) => { this.feedback.set(error?.error?.message || 'Failed to submit report.'); },
     }));
   }

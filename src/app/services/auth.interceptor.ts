@@ -8,7 +8,8 @@ import { SocketService } from './socket.service';
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const session = inject(SessionService);
   const token = session.getToken();
-  if (!token || !request.url.startsWith('http://localhost:3000/api/')) return next(request);
+  const isLocalApiRequest = /^http:\/\/localhost:(?:3000|3100)\/api\//.test(request.url);
+  if (!token || !isLocalApiRequest) return next(request);
   const router = inject(Router);
   const socket = inject(SocketService);
   return next(request.clone({ setHeaders: { Authorization: `Bearer ${token}` } })).pipe(

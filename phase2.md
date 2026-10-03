@@ -135,7 +135,7 @@ Signals are used for page state such as messages, groups, errors, loading, and p
 
 | Route | Component | Guards |
 | --- | --- | --- |
-| `/` | Redirect to `/login` | None |
+| `/` | Login or Dashboard | `rootGuard` validates an existing token-backed session; unauthenticated visitors go to Login |
 | `/login` | LoginPage | None |
 | `/register` | RegisterPage | None |
 | `/dashboard` | DashboardPage | `authGuard` |
@@ -269,8 +269,8 @@ Protected requests use `Authorization: Bearer <token>`. The signed token contain
 | POST | `/api/register` | Public | Register a regular user |
 | GET | `/api/users/:userId/profile` | Same user | Read private profile |
 | PUT | `/api/users/:userId/profile` | Same user | Update private profile |
-| GET | `/api/groups` | Public | List groups |
-| POST | `/api/groups` | Public; returns 405 | Direct group creation is disabled |
+| GET | `/api/groups` | Bearer token | List groups |
+| POST | `/api/groups` | Bearer token; returns 405 | Direct group creation is disabled |
 | DELETE | `/api/groups/:groupId/members/:userId` | Group Admin | Remove group member |
 | GET | `/api/groups/my/:userId` | Same user | List user's groups |
 | GET | `/api/groups/:groupId` | Member, Group Admin, or Super Admin | Group details |
@@ -326,6 +326,8 @@ Protected requests use `Authorization: Bearer <token>`. The signed token contain
 
 JSON mutation bodies use the fields shown by the route purpose. Group requests use `proposedName`, `description`, `minimumAge`, `themeColor`, and optional `message`. Channel mutations use `name` and `description`. Moderation/rejection requests use `reason` or `rejectionReason` as appropriate. Chat image uploads use multipart fields `image`, `groupId`, `channelId`, and optional `caption`; profile image uploads use multipart field `image`.
 
+The inventory above lists every current API route with its general purpose and authorization. It is not yet a complete per-route contract: each row does not separately enumerate all path/query parameters, exact JSON schema, success response shape, and route-specific error responses. These general conventions are not a substitute for those missing route-by-route details. `POST /api/groups` returns `405 Method Not Allowed`.
+
 Normal success responses are `200`; creation responses are commonly `201`. Common errors are:
 
 - `400`: invalid IDs, blank/oversized fields, invalid age, invalid color, unsupported image, or malformed request.
@@ -344,8 +346,8 @@ Socket.IO is attached to the same HTTP server as Express. The room format is `ch
 
 | Event | Direction | Payload | Purpose |
 | --- | --- | --- | --- |
-| `connect` | Client event | None | Socket.IO connection established |
-| `connect_error` | Server/client library to Angular | Error | Connection/authentication failure |
+| `connect` | Server -> Client (Socket.IO lifecycle) | None | Socket.IO connection established after server handshake authentication |
+| `connect_error` | Server -> Client (Socket.IO lifecycle) | Error | Connection/authentication failure |
 | `join-channel` | Client -> Server | `{ groupId, channelId }` plus acknowledgement | Authorize and join a channel room; return history |
 | `channel-history` | Server -> Client | Array of message documents | Latest 100 messages in chronological order |
 | `user-joined` | Server -> Room | `{ userId, userName, groupId, channelId }` | Notify existing room members |
@@ -422,12 +424,14 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Angular frontend | `src/app/app.spec.ts` | App shell and router outlet |
 | Session service | `src/app/services/session.service.spec.ts` | Session storage and malformed-session cleanup |
 | Guards | `src/app/auth.guard.spec.ts` | Authentication and role redirects |
-| Registration validation | `src/app/pages/register/register.page.spec.ts` | Age and password validation messages |
+| Angular component behavior | `src/app/frontend-pages.spec.ts` | TestBed DOM rendering/interactions for login, dashboard roles, profile, groups, requests, group administration, Super Admin, and chat |
+| Auth interceptor | `src/app/services/auth.interceptor.spec.ts` | Bearer token on local API ports 3000/3100 and exclusion of unrelated hosts |
+| Registration behavior | `src/app/pages/register/register.page.spec.ts` | Required controls, validation, registration success/navigation, and duplicate-account errors |
 | Password migration | `test/password-migration.test.js` | Legacy hashing, preservation of existing hashes, count-only output, rerun safety |
 | Backend REST/MongoDB | `test/backend.test.js` | Registration, password hashes, bearer auth, forged/tampered token rejection, profile isolation, authorization, age, bans, requests, audit persistence |
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
 | Socket.IO | `test/backend.test.js` | JWT socket auth, missing/tampered token rejection, authenticated sender identity, room join, delivery, isolation, persistence, presence |
-| E2E | `test/e2e.test.js` | Login, protected route, group navigation, chat, failed login |
+| E2E | `test/e2e.test.js` | Browser registration/auth/logout/route protection, profile/image workflows, group membership and channel management, moderation, two-user chat and persistence, and role authorization |
 
 Commands actually configured in `package.json`:
 
@@ -441,7 +445,7 @@ npm run test:all
 npm run build
 ```
 
-Backend and E2E suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. Run `npm run test:all` for the complete suite.
+Backend and E2E suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. Both use API port 3100 and must not run concurrently. E2E uses frontend port 4201. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. Run `npm run test:all` when ports 3100 and 4201 are free.
 
 ## 16. Installation and Running
 
@@ -526,7 +530,7 @@ The application starts with the existing MongoDB data configured by `MONGODB_DB`
 | Super Admin | Super Admin | Manage system requests | Users, reports, deletions, audit logs |
 | Chat Room | Authorized channel members | Real-time conversation | Read history, send text, attach image |
 
-No current screenshot files were found in the repository. **Manual documentation TODO:** capture current desktop and mobile screenshots of Login, Dashboard, Groups, Group Overview, Group Admin, Super Admin, and Chat Room if screenshots are required for submission. This document does not pretend those screenshots exist.
+The repository contains design/storyboard assets at `design/storyboards/sb.png` and `design/desktop/11.png`, `design/desktop/22.png`, and `design/desktop/33.png`. These are design boards, not verified runtime screenshots. **Manual documentation TODO:** capture current desktop and mobile screenshots of Login, Dashboard, Groups, Group Overview, Group Admin, Super Admin, and Chat Room if screenshots are required for submission.
 
 ## 20. Phase 1 to Phase 2
 
@@ -548,16 +552,15 @@ No current screenshot files were found in the repository. **Manual documentation
 - MongoDB indexes support unique IDs, email uniqueness, request lookups, audit ordering, channel lookup, and message history.
 - Internal failures are logged on the server and replaced with safe browser messages.
 - Socket.IO users cannot join arbitrary rooms without membership and ban checks.
-- The current authentication is intentionally Phase 1-compatible and is not an enterprise token system.
+- JWT authentication is suitable for this assignment; it is not presented as a complete enterprise identity platform.
 
 ## 22. Known Limitations
 
-- Passwords remain in the Phase 1-compatible stored format; password hashing was not introduced in these phases.
-- The current session is a localStorage current-user record rather than a server-issued token session.
+- The session token and password-free user record are stored in browser localStorage; XSS protection remains important because scripts running in the origin could access them.
 - The in-memory Mongo store snapshot serializes collection writes; it is suitable for this assignment but is not a full transaction/repository layer.
 - Chat history loads the latest 100 messages; pagination is not implemented.
 - Uploaded files use local server disk storage, so a multi-server deployment would need shared/object storage.
 - Image URLs use the local development host in the Angular client.
 - The Socket.IO CORS setting is permissive for local development.
-- The current automated E2E coverage focuses on login, protected navigation, group navigation, and text chat; image upload is covered by backend integration tests rather than browser file-selection E2E.
+- E2E tests use real browser interactions for registration/authentication, profile and image workflows, group membership/admin actions, moderation, two-user chat, and persistence. Backend integration tests additionally cover upload validation and REST/socket authorization cases.
 - The repository does not contain submission screenshots yet; see the storyboard TODO above.

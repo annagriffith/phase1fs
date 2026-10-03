@@ -130,7 +130,12 @@ async function login(page, email, password) {
   await page.locator('#email').fill(email);
   await page.locator('#password').fill(password);
   await page.getByRole('button', { name: 'Sign In' }).click();
-  await page.waitForURL(`${frontendUrl}/dashboard`);
+  try {
+    await page.waitForURL(`${frontendUrl}/dashboard`);
+  } catch (error) {
+    const loginError = await page.locator('.alert-error').textContent().catch(() => 'No login error was rendered.');
+    throw new Error(`Login did not reach dashboard from ${page.url()}: ${loginError}`, { cause: error });
+  }
 }
 
 async function logout(page) {
@@ -249,6 +254,10 @@ test('regular user can edit profile, upload a profile image, and cannot access a
   await waitForText(page, 'Profile image updated.');
   await page.locator('img.profile-avatar').first().waitFor({ state: 'visible', timeout: 15000 });
 
+  await page.locator('#password').fill('Password123!');
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await waitForText(page, 'Profile updated.');
+
   await page.goto(`${frontendUrl}/groups`);
   await waitForText(page, 'E2E Test Group');
 
@@ -262,7 +271,7 @@ test('regular user can edit profile, upload a profile image, and cannot access a
   await context.close();
 });
 
-test('group membership request and group-admin approval flow works', async () => {
+test('group membership approval, channel management, and reporting work', async () => {
   const outsiderContext = await browser.newContext();
   const outsiderPage = await outsiderContext.newPage();
 
@@ -284,9 +293,33 @@ test('group membership request and group-admin approval flow works', async () =>
   await adminPage.goto(`${frontendUrl}/group-admin/2001`);
   await waitForText(adminPage, 'Group Administration');
 
+  await adminPage.locator('details.admin-section').filter({ hasText: 'Join Requests' }).locator('summary').click();
   const approveButton = adminPage.getByRole('button', { name: 'Approve' }).first();
   await approveButton.click();
   await adminPage.getByText('No pending join requests.').waitFor({ state: 'visible', timeout: 15000 });
+
+  await adminPage.locator('details.admin-section').filter({ hasText: 'Channels' }).locator('summary').click();
+  await adminPage.getByLabel('New channel name').fill('e2e-events');
+  await adminPage.getByLabel('New channel description').fill('E2E channel management check');
+  await adminPage.getByRole('button', { name: 'Create Channel' }).click();
+  await waitForText(adminPage, 'e2e-events');
+
+  const gammaMember = adminPage.locator('.member-row').filter({ hasText: 'E2E Gamma' });
+  await gammaMember.getByRole('button', { name: 'Report User' }).click();
+  const reportDialog = adminPage.getByRole('dialog');
+  await reportDialog.locator('textarea').fill('E2E moderation report');
+  await reportDialog.getByRole('button', { name: 'Submit' }).click();
+  await waitForText(adminPage, 'Report submitted for Group Admin review.');
+
+  await adminPage.reload();
+  await waitForText(adminPage, 'Group Administration');
+  await adminPage.locator('details.admin-section').filter({ hasText: 'Pending Reports' }).locator('summary').click();
+  const pendingReportRow = adminPage.locator('.request-row').filter({ hasText: 'E2E moderation report' });
+  await pendingReportRow.getByRole('button', { name: 'Approve' }).click();
+  await adminPage.getByText('No pending reports.').waitFor({ state: 'visible', timeout: 15000 });
+
+  await gammaMember.getByRole('button', { name: 'Remove from Group' }).click();
+  await gammaMember.waitFor({ state: 'detached', timeout: 15000 });
 
   await adminPage.close();
   await adminContext.close();
@@ -377,6 +410,9 @@ test('profile image and chat image upload appear in the UI and remain after refr
   await waitForText(pageA, imageCaption);
   await waitForText(pageB, imageCaption);
   await pageB.locator('img.chat-image').first().waitFor({ state: 'visible', timeout: 20000 });
+  const deliveredImageMessage = pageB.locator('.messages p').filter({ hasText: imageCaption });
+  await deliveredImageMessage.locator('img.message-avatar').waitFor({ state: 'visible', timeout: 15000 });
+  assert.match(await deliveredImageMessage.locator('img.message-avatar').getAttribute('src'), /\/uploads\//);
 
   await pageA.reload();
   await pageA.waitForLoadState('networkidle');
@@ -402,8 +438,13 @@ test('super admin page loads and restricted access is enforced', async () => {
   await page.goto(`${frontendUrl}/super-admin`);
   await waitForText(page, 'Super Admin');
   await waitForText(page, 'Users');
+  await page.locator('details.admin-panel').filter({ hasText: 'Users' }).locator('summary').click();
+  await page.getByRole('button', { name: 'View' }).first().click();
+  await page.getByRole('dialog').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Close user details' }).click();
 
-  await page.goto(`${frontendUrl}/dashboard`);
+  await logout(page);
+  await login(page, 'e2e-user-b@example.com', 'Password123!');
   await page.goto(`${frontendUrl}/super-admin`);
   await page.waitForURL(`${frontendUrl}/dashboard`);
 
