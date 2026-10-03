@@ -9,7 +9,12 @@ import { AuditLog } from '../models/audit-log';
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
-  private readonly baseUrl = 'http://localhost:3000/api';
+  private readonly baseUrl = (() => {
+    if (typeof window !== 'undefined' && window.location.port === '4201') {
+      return 'http://localhost:3100/api';
+    }
+    return 'http://localhost:3000/api';
+  })();
 
   constructor(private readonly http: HttpClient) {}
 

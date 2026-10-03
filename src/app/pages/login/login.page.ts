@@ -54,12 +54,6 @@ import { SessionService } from '../../services/session.service';
             <p class="footer-text">Don't have an account? <a routerLink="/register">Sign up</a></p>
           </div>
 
-          <section class="demo-credentials" aria-label="Super Admin demo credentials">
-            <h3>Super Admin Demo</h3>
-            <p><strong>Email</strong> <code>superadmin@bettercampus.com</code></p>
-            <p><strong>Password</strong> <code>admin123</code></p>
-          </section>
-
         </div>
       </section>
     </main>

@@ -36,7 +36,12 @@ export interface SocketError {
 
 @Injectable({ providedIn: 'root' })
 export class SocketService {
-  private readonly socketUrl = 'http://localhost:3000';
+  private readonly socketUrl = (() => {
+    if (typeof window !== 'undefined' && window.location.port === '4201') {
+      return 'http://localhost:3100';
+    }
+    return 'http://localhost:3000';
+  })();
   private socket: Socket | null = null;
   private connectedUserId: number | null = null;
   constructor(private readonly session: SessionService, private readonly router: Router) {}
