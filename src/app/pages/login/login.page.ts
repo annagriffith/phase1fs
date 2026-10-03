@@ -54,6 +54,12 @@ import { SessionService } from '../../services/session.service';
             <p class="footer-text">Don't have an account? <a routerLink="/register">Sign up</a></p>
           </div>
 
+          <section class="demo-credentials" aria-label="Super Admin demo credentials">
+            <h3>Super Admin Demo</h3>
+            <p><strong>Email</strong> <code>superadmin@bettercampus.com</code></p>
+            <p><strong>Password</strong> <code>admin123</code></p>
+          </section>
+
         </div>
       </section>
     </main>
@@ -202,6 +208,24 @@ import { SessionService } from '../../services/session.service';
         justify-content: center;
         margin-bottom: 24px;
       }
+
+      .demo-credentials {
+        padding: 12px 14px;
+        border: 1px solid var(--grey-lighter);
+        border-radius: var(--radius-md);
+        background: var(--bg-white);
+        color: var(--grey);
+        font-size: 12px;
+      }
+
+      .demo-credentials h3 {
+        margin: 0 0 6px;
+        color: var(--dark);
+        font-size: 13px;
+      }
+
+      .demo-credentials p { margin: 3px 0 0; }
+      .demo-credentials code { color: var(--dark); }
 
       .footer-text {
         font-size: 14px;

@@ -3,7 +3,7 @@
     {
       "id": 1,
       "email": "superadmin@bettercampus.com",
-      "password": "admin123",
+      "password": "$2b$12$i7YBAehRorELA4wt0U5L8.20yqcJ419xzxiOBDnjg2a0qIAGiKDbm",
       "firstName": "Super",
       "lastName": "Admin",
       "age": 30,
@@ -13,7 +13,7 @@
     {
       "id": 2,
       "email": "user1@bettercampus.com",
-      "password": "user123",
+      "password": "$2b$12$LgyNAs2oU3vX8xDkieDoFOHrNkyjDSYziULG36iTBBU89u9DXjWWG",
       "firstName": "Group",
       "lastName": "Admin",
       "age": 22,
@@ -23,7 +23,7 @@
     {
       "id": 3,
       "email": "qq@qq.com",
-      "password": "qq",
+      "password": "$2b$12$TKobauTkZSYfNc07udu9CeE6wqwaQUVsHEtDx1Sn1AxSlq7.tEuay",
       "firstName": "qq",
       "lastName": "qq",
       "age": 25,
@@ -33,7 +33,7 @@
     {
       "id": 5,
       "email": "qa@qa.com",
-      "password": "qa",
+      "password": "$2b$12$HQQi9oAio4iuMEwaVaLhjeseLFRR8W.a1jwZNSh3PHUt4UNIHJACu",
       "firstName": "qa",
       "lastName": "qa",
       "age": 33,
@@ -43,7 +43,7 @@
     {
       "id": 6,
       "email": "ss@ss.com",
-      "password": "ss",
+      "password": "$2b$12$QGabs38L8SmriZCq/gLCJOiwl8jwKE3/RZDjnpSnxtIF6ctcqT7Nu",
       "firstName": "ss",
       "lastName": "ss",
       "age": 44,

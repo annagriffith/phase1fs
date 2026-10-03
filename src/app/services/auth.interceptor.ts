@@ -13,7 +13,7 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const socket = inject(SocketService);
   return next(request.clone({ setHeaders: { Authorization: `Bearer ${token}` } })).pipe(
     catchError((error) => {
-      if (error.status === 401 && !/\/api\/(login|register|setup)(\/|$)/.test(request.url)) {
+      if (error.status === 401 && !/\/api\/(login|register)(\/|$)/.test(request.url)) {
         session.clear();
         socket.disconnect();
         void router.navigateByUrl('/login');

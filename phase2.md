@@ -91,7 +91,7 @@ src/app/pages/           Login, dashboard, groups, administration and chat pages
 src/app/services/        API, session and Socket.IO services
 src/app/models/          User, group, channel, request and audit interfaces
 server/                  Express server and MongoDB-backed runtime modules
-server/data/data.json    Phase 1 migration/reference backup
+server/data/data.json    Legacy Phase 1 migration source; stored user passwords are bcrypt hashes
 server/uploads/          Runtime-generated image files, ignored by Git
 test/                    Backend integration and Playwright E2E tests
 TESTING.md               Test framework and command notes
@@ -465,7 +465,7 @@ The repository provides `.env.example`; `.env` is ignored by Git.
 
 ### Migrate Phase 1 data
 
-The original JSON file remains at `server/data/data.json` as a backup/reference. To import it into MongoDB once or refresh development records:
+The legacy JSON source remains at `server/data/data.json` for the explicit Phase 1 import workflow. Its user password fields are bcrypt hashes, so importing does not require plaintext credentials:
 
 ```powershell
 npm run migrate
@@ -530,7 +530,7 @@ No current screenshot files were found in the repository. **Manual documentation
 
 | Area | Phase 1 | Phase 2 |
 | --- | --- | --- |
-| Persistence | `server/data/data.json` | MongoDB `betterchat`; JSON retained as backup/reference |
+| Persistence | Legacy import source `server/data/data.json` | MongoDB `betterchat`; imported passwords remain bcrypt hashes |
 | Chat | Prototype/local interface | Socket.IO rooms, persistent text history, presence events |
 | Images | Not implemented | Validated image messages and controlled local upload storage |
 | Validation | Basic workflow checks | Client and server validation with safe error responses |
