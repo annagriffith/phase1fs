@@ -23,8 +23,11 @@ const users = [
   { id: 4, email: 'test-underage@example.com', password: 'password123', firstName: 'Test', lastName: 'Underage', age: 12, role: 'user', banned: false },
   { id: 5, email: 'test-banned@example.com', password: 'password123', firstName: 'Test', lastName: 'Banned', age: 30, role: 'user', banned: false },
 ];
-const groups = [{ id: 10, name: 'Test Group', description: 'Controlled test group', minimumAge: 18, themeColor: '#123456', memberIds: [2, 3], adminIds: [2], channelIds: [10], bannedUserIds: [5] }];
-const channels = [{ id: 10, groupId: 10, name: 'general', description: 'Test channel', memberIds: [2, 3] }];
+const groups = [{ id: 10, name: 'Test Group', description: 'Controlled test group', minimumAge: 18, themeColor: '#123456', memberIds: [2, 3], adminIds: [2], channelIds: [10, 11], bannedUserIds: [5] }];
+const channels = [
+  { id: 10, groupId: 10, name: 'general', description: 'Test channel', memberIds: [2, 3] },
+  { id: 11, groupId: 10, name: 'off-topic', description: 'Isolation test channel', memberIds: [2, 3] },
+];
 
 function waitForOutput(process, text, timeout = 10000) {
   return new Promise((resolve, reject) => {
@@ -308,18 +311,35 @@ test('broadcasts text to the same room, isolates other rooms, and persists it', 
   const joinedPromise = waitForSocketEvent(member, 'user-joined');
   assert.equal((await joinChannel(admin)).ok, true);
   assert.equal((await joinedPromise).userId, 2);
-  assert.equal((await joinChannel(other, 10, 999)).ok, false);
+  assert.equal((await joinChannel(other, 10, 11)).ok, true);
+  const typingStarted = waitForSocketEvent(admin, 'user-typing');
+  const isolatedTyping = assert.rejects(waitForSocketEvent(other, 'user-typing', 150), /Timed out waiting for user-typing/);
+  member.emit('typing', { isTyping: true, userId: 2, userName: 'Impersonated Admin' });
+  const typingStartedEvent = await typingStarted;
+  await isolatedTyping;
+  assert.equal(typingStartedEvent.userId, 3);
+  assert.equal(typingStartedEvent.userName, 'Test Member');
+  assert.equal(typingStartedEvent.isTyping, true);
+  const typingStopped = waitForSocketEvent(admin, 'user-typing');
+  const isolatedTypingStopped = assert.rejects(waitForSocketEvent(other, 'user-typing', 150), /Timed out waiting for user-typing/);
+  member.emit('typing', { isTyping: false });
+  assert.equal((await typingStopped).isTyping, false);
+  await isolatedTypingStopped;
   const content = `socket test ${Date.now()}`;
   const memberMessage = waitForSocketEvent(member, 'chat-message');
   const adminMessage = waitForSocketEvent(admin, 'chat-message');
+  const isolatedMessage = assert.rejects(waitForSocketEvent(other, 'chat-message', 150), /Timed out waiting for chat-message/);
   member.emit('send-message', { type: 'text', content, userId: 2, senderId: 2, senderName: 'Impersonated Admin' });
   assert.equal((await memberMessage).content, content);
   const deliveredMessage = await adminMessage;
+  await isolatedMessage;
   assert.equal(deliveredMessage.senderId, 3);
   assert.equal(deliveredMessage.senderName, 'Test Member');
   assert.equal((await database.collection('chatMessages').findOne({ content })).channelId, 10);
+  const isolatedLeave = assert.rejects(waitForSocketEvent(other, 'user-left', 150), /Timed out waiting for user-left/);
   member.disconnect();
   const left = await waitForSocketEvent(admin, 'user-left');
+  await isolatedLeave;
   assert.equal(left.userId, 3);
   admin.disconnect();
   other.disconnect();

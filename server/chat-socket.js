@@ -60,6 +60,13 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
       const previous = activeChannel;
       socket.leave(previous.room);
       if (broadcastEvent) {
+        socket.to(previous.room).emit('user-typing', {
+          userId: socket.userId,
+          userName: previous.userName,
+          groupId: previous.groupId,
+          channelId: previous.channelId,
+          isTyping: false,
+        });
         socket.to(previous.room).emit('user-left', {
           userId: socket.userId,
           userName: previous.userName,
@@ -127,6 +134,31 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         channelId,
       });
       if (typeof callback === 'function') callback({ ok: true, groupId, channelId });
+    }));
+
+    socket.on('typing', (payload = {}, callback) => runSocketHandler(socket, callback, async () => {
+      if (!activeChannel) {
+        return sendSocketError(socket, callback, 'Join a channel before sending typing status.', 'NOT_IN_CHANNEL');
+      }
+      if (typeof payload.isTyping !== 'boolean') {
+        return sendSocketError(socket, callback, 'Typing status must be true or false.', 'INVALID_TYPING_STATUS');
+      }
+
+      const user = loadUsers().find((candidate) => candidate.id === socket.userId);
+      const group = loadGroups().find((candidate) => candidate.id === activeChannel.groupId);
+      const channel = loadChannels().find((candidate) => candidate.id === activeChannel.channelId && candidate.groupId === activeChannel.groupId);
+      if (!user || !group || !channel || user.banned || (group.bannedUserIds || []).includes(user.id) || !(group.memberIds || []).includes(user.id) || !(channel.memberIds || []).includes(user.id)) {
+        return sendSocketError(socket, callback, 'You are no longer authorized for this channel.', 'FORBIDDEN');
+      }
+
+      socket.to(activeChannel.room).emit('user-typing', {
+        userId: user.id,
+        userName: `${user.firstName} ${user.lastName}`.trim(),
+        groupId: activeChannel.groupId,
+        channelId: activeChannel.channelId,
+        isTyping: payload.isTyping,
+      });
+      if (typeof callback === 'function') callback({ ok: true });
     }));
 
     socket.on('send-message', (payload = {}, callback) => runSocketHandler(socket, callback, async () => {

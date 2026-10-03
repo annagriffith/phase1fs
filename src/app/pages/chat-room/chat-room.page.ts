@@ -15,7 +15,7 @@ import { Subscription } from 'rxjs';
     <main class="chat-shell" [style.--theme-color]="themeColor()">
       <div class="chat-workspace">
         <section class="room">
-          <header class="room-heading"><div><span class="room-eyebrow">LIVE CHANNEL</span><h1>{{ groupName() }}</h1><p># {{ channelName() }}</p></div><span class="connection-dot" aria-label="Real-time chat connected"></span></header>
+          <header class="room-heading"><div><span class="room-eyebrow">LIVE CHANNEL</span><h1>{{ groupName() }}</h1><p># {{ channelName() }}</p></div><span class="connection-dot" [class.connection-dot-offline]="!channelJoined()" [attr.aria-label]="channelJoined() ? 'Channel connected' : 'Joining channel'"></span></header>
           <div class="messages" #messagesContainer>
             <div *ngIf="messages().length === 0" class="empty-chat"><strong>No messages yet</strong><span>Start the conversation with your channel.</span></div>
             <p *ngFor="let message of messages()" [class.notification]="message.kind === 'notification'">
@@ -34,6 +34,7 @@ import { Subscription } from 'rxjs';
               <ng-template #notificationMessage>{{ message.content }}</ng-template>
             </p>
           </div>
+          <p *ngIf="typingUsers().length" class="typing-indicator">{{ typingUsers().join(', ') }} {{ typingUsers().length === 1 ? 'is' : 'are' }} typing...</p>
           <p *ngIf="errorMessage()" class="chat-error">{{ errorMessage() }}</p>
           <div *ngIf="selectedImage" class="attachment-preview">
             <img *ngIf="imagePreviewUrl" [src]="imagePreviewUrl" alt="Selected image preview" />
@@ -41,9 +42,9 @@ import { Subscription } from 'rxjs';
             <button type="button" (click)="clearSelectedImage()">Remove</button>
           </div>
           <form class="composer" (ngSubmit)="sendMessage()">
-            <label class="attach-button">Attach image<input type="file" accept="image/jpeg,image/png,image/gif,image/webp" (change)="selectImage($event)" /></label>
-            <input name="message" [(ngModel)]="draftMessage" maxlength="1000" [placeholder]="selectedImage ? 'Optional image caption...' : 'Type a message...'" />
-            <button type="submit">Send</button>
+            <label class="attach-button" [class.attach-disabled]="!channelJoined()">Attach image<input type="file" accept="image/jpeg,image/png,image/gif,image/webp" [disabled]="!channelJoined()" (change)="selectImage($event)" /></label>
+            <input name="message" [(ngModel)]="draftMessage" (ngModelChange)="onDraftMessageChange($event)" maxlength="1000" [disabled]="!channelJoined()" [placeholder]="channelJoined() ? (selectedImage ? 'Optional image caption...' : 'Type a message...') : 'Connecting to channel...'" />
+            <button type="submit" [disabled]="!channelJoined()">Send</button>
           </form>
         </section>
         <aside class="members"><div class="members-heading"><h2>People here</h2><span>{{ users().length }}</span></div><p *ngFor="let user of users()"><span class="member-presence"></span>{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>Live channel members</small></aside>
@@ -129,6 +130,7 @@ import { Subscription } from 'rxjs';
 
     .room-eyebrow { display: block; color: var(--primary-orange); font-size: 10px; font-weight: 700; letter-spacing: .12em; }
     .connection-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px var(--success-light); }
+    .connection-dot-offline { background: var(--grey); box-shadow: 0 0 0 4px var(--bg-light); }
 
     .room-heading h1 {
       font-size: 18px;
@@ -167,12 +169,14 @@ import { Subscription } from 'rxjs';
     .message-avatar, .message-avatar-fallback { width: 24px; height: 24px; display: inline-flex; vertical-align: middle; align-items: center; justify-content: center; margin-right: 7px; border-radius: 50%; object-fit: cover; background: var(--orange-soft); color: var(--primary-orange); font-size: 11px; font-weight: 700; }
 
     .chat-error { margin: 0; padding: 8px 20px; color: #7F1D1D; background: var(--danger-light); font-size: 12px; }
+    .typing-indicator { margin: 0; padding: 4px 20px; color: var(--grey); font-size: 12px; font-style: italic; }
 
     .chat-image { display: block; max-width: min(100%, 420px); max-height: 320px; margin-top: 6px; border-radius: 8px; object-fit: contain; }
     .image-caption, .image-fallback { display: block; margin-top: 4px; color: var(--grey); font-size: 12px; }
     .attachment-preview { display: flex; align-items: center; gap: 8px; padding: 8px 20px; border-top: 1px solid var(--grey-lighter); font-size: 12px; }
     .attachment-preview img { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; }
     .attachment-preview button, .attach-button { border: 0; color: var(--primary-orange); background: transparent; cursor: pointer; font: inherit; }
+    .attach-button.attach-disabled { color: var(--grey); cursor: not-allowed; }
     .attach-button input { display: none; }
 
     .notification {
@@ -296,8 +300,10 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   channelName = signal('Loading channel...');
   themeColor = signal('#F97316');
   users = signal<{ id: number; firstName: string; isGroupAdmin: boolean; profileImageUrl?: string }[]>([]);
+  typingUsers = signal<string[]>([]);
   messages = signal<{ kind: 'message' | 'notification'; senderName?: string; senderProfileImageUrl?: string; content: string; createdAt?: string; isAdmin?: boolean; type?: 'text' | 'image'; imageUrl?: string; caption?: string; imageFailed?: boolean }[]>([]);
   errorMessage = signal('');
+  channelJoined = signal(false);
   draftMessage = '';
   private readonly subscriptions = new Subscription();
   private currentGroupId = 0;
@@ -305,6 +311,7 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   private currentUserId = 0;
   selectedImage: File | null = null;
   imagePreviewUrl: string | null = null;
+  private typingTimeout: ReturnType<typeof setTimeout> | null = null;
   @ViewChild('messagesContainer') private messagesContainer?: ElementRef<HTMLElement>;
 
   constructor(
@@ -335,9 +342,17 @@ export class ChatRoomPage implements OnInit, OnDestroy {
     }));
     this.subscriptions.add(this.socketService.left$.subscribe((event) => {
       if (event.groupId === this.currentGroupId && event.channelId === this.currentChannelId) {
+        this.typingUsers.update((users) => users.filter((userName) => userName !== event.userName));
         this.messages.update((current) => [...current, { kind: 'notification', content: `${event.userName} left the channel` }]);
         this.cdr.detectChanges();
       }
+    }));
+    this.subscriptions.add(this.socketService.typing$.subscribe((event) => {
+      if (event.groupId !== this.currentGroupId || event.channelId !== this.currentChannelId) return;
+      this.typingUsers.update((users) => event.isTyping
+        ? [...new Set([...users, event.userName])]
+        : users.filter((userName) => userName !== event.userName));
+      this.cdr.detectChanges();
     }));
     this.subscriptions.add(this.socketService.errors$.subscribe((error) => {
       this.errorMessage.set(error.message);
@@ -353,7 +368,9 @@ export class ChatRoomPage implements OnInit, OnDestroy {
       this.currentGroupId = groupId;
       this.currentChannelId = channelId;
       this.currentUserId = requesterId;
+      this.channelJoined.set(false);
       this.messages.set([]);
+      this.typingUsers.set([]);
       this.errorMessage.set('');
       this.api.getChannelDetails(groupId, channelId, requesterId).subscribe({
         next: (channel) => {
@@ -363,7 +380,13 @@ export class ChatRoomPage implements OnInit, OnDestroy {
           this.users.set(channel.users);
           this.socketService.connect(requesterId);
           this.subscriptions.add(this.socketService.joinChannel(groupId, channelId).subscribe({
+            next: () => {
+              this.channelJoined.set(true);
+              this.errorMessage.set('');
+              this.cdr.detectChanges();
+            },
             error: (error: { message?: string }) => {
+              this.channelJoined.set(false);
               this.errorMessage.set(error?.message || 'Unable to join this channel.');
               this.cdr.detectChanges();
             },
@@ -382,7 +405,8 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   sendMessage(): void {
     const text = this.draftMessage.trim();
     const storedUser = localStorage.getItem('currentUser');
-    if (!storedUser || !this.currentUserId) return;
+    if (!storedUser || !this.currentUserId || !this.channelJoined()) return;
+    this.clearTypingStatus();
     if (this.selectedImage) {
       this.api.uploadChatImage(this.currentGroupId, this.currentChannelId, this.currentUserId, this.selectedImage, text).subscribe({
         next: () => { this.clearSelectedImage(); this.draftMessage = ''; this.errorMessage.set(''); },
@@ -399,10 +423,25 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.clearTypingStatus();
     this.socketService.leaveChannel();
     this.socketService.disconnect();
     this.subscriptions.unsubscribe();
     this.clearSelectedImage();
+  }
+
+  onDraftMessageChange(value: string): void {
+    this.draftMessage = value;
+    if (!this.channelJoined()) return;
+    this.socketService.setTyping(!!value.trim());
+    if (this.typingTimeout) clearTimeout(this.typingTimeout);
+    if (value.trim()) this.typingTimeout = setTimeout(() => this.clearTypingStatus(), 1200);
+  }
+
+  private clearTypingStatus(): void {
+    if (this.typingTimeout) clearTimeout(this.typingTimeout);
+    this.typingTimeout = null;
+    if (this.channelJoined()) this.socketService.setTyping(false);
   }
 
   selectImage(event: Event): void {

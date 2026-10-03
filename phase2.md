@@ -349,6 +349,8 @@ Socket.IO is attached to the same HTTP server as Express. The room format is `ch
 | `join-channel` | Client -> Server | `{ groupId, channelId }` plus acknowledgement | Authorize and join a channel room; return history |
 | `channel-history` | Server -> Client | Array of message documents | Latest 100 messages in chronological order |
 | `user-joined` | Server -> Room | `{ userId, userName, groupId, channelId }` | Notify existing room members |
+| `typing` | Client -> Server | `{ isTyping }` plus optional acknowledgement | Update the authenticated sender's typing status in the active channel |
+| `user-typing` | Server -> Room | `{ userId, userName, groupId, channelId, isTyping }` | Show or clear another channel member's typing indicator |
 | `send-message` | Client -> Server | `{ type: "text", content }` plus acknowledgement | Validate, persist, and broadcast text |
 | `chat-message` | Server -> Room | Text or image message document | Deliver a completed message to room members |
 | `leave-channel` | Client -> Server | Optional acknowledgement | Leave active room and notify others |

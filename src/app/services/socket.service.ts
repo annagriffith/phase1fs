@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
+import { Router } from '@angular/router';
 import { Observable, Subject } from 'rxjs';
 import { io, Socket } from 'socket.io-client';
+import { SessionService } from './session.service';
 
 export interface ChatMessage {
   id: number;
@@ -23,6 +25,10 @@ export interface ChannelPresenceEvent {
   channelId: number;
 }
 
+export interface ChannelTypingEvent extends ChannelPresenceEvent {
+  isTyping: boolean;
+}
+
 export interface SocketError {
   code: string;
   message: string;
@@ -33,10 +39,12 @@ export class SocketService {
   private readonly socketUrl = 'http://localhost:3000';
   private socket: Socket | null = null;
   private connectedUserId: number | null = null;
+  constructor(private readonly session: SessionService, private readonly router: Router) {}
   private readonly historySubject = new Subject<ChatMessage[]>();
   private readonly messageSubject = new Subject<ChatMessage>();
   private readonly joinedSubject = new Subject<ChannelPresenceEvent>();
   private readonly leftSubject = new Subject<ChannelPresenceEvent>();
+  private readonly typingSubject = new Subject<ChannelTypingEvent>();
   private readonly errorSubject = new Subject<SocketError>();
   private readonly connectionSubject = new Subject<boolean>();
 
@@ -44,6 +52,7 @@ export class SocketService {
   readonly messages$ = this.messageSubject.asObservable();
   readonly joined$ = this.joinedSubject.asObservable();
   readonly left$ = this.leftSubject.asObservable();
+  readonly typing$ = this.typingSubject.asObservable();
   readonly errors$ = this.errorSubject.asObservable();
   readonly connection$ = this.connectionSubject.asObservable();
 
@@ -98,6 +107,10 @@ export class SocketService {
     this.socket?.emit('send-message', { type: 'text', content });
   }
 
+  setTyping(isTyping: boolean): void {
+    this.socket?.emit('typing', { isTyping });
+  }
+
   leaveChannel(): void {
     this.socket?.emit('leave-channel');
   }
@@ -112,11 +125,19 @@ export class SocketService {
   private registerListeners(socket: Socket): void {
     socket.on('connect', () => this.connectionSubject.next(true));
     socket.on('disconnect', () => this.connectionSubject.next(false));
-    socket.on('connect_error', (error: Error) => this.errorSubject.next({ code: 'CONNECTION_ERROR', message: error.message }));
+    socket.on('connect_error', (error: Error) => {
+      if (error.message === 'Authentication required for chat.') {
+        this.session.clear();
+        this.disconnect();
+        void this.router.navigateByUrl('/login');
+      }
+      this.errorSubject.next({ code: 'CONNECTION_ERROR', message: error.message });
+    });
     socket.on('socket-error', (error: SocketError) => this.errorSubject.next(error));
     socket.on('channel-history', (messages: ChatMessage[]) => this.historySubject.next(messages));
     socket.on('chat-message', (message: ChatMessage) => this.messageSubject.next(message));
     socket.on('user-joined', (event: ChannelPresenceEvent) => this.joinedSubject.next(event));
     socket.on('user-left', (event: ChannelPresenceEvent) => this.leftSubject.next(event));
+    socket.on('user-typing', (event: ChannelTypingEvent) => this.typingSubject.next(event));
   }
 }
