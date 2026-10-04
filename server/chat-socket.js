@@ -37,6 +37,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
       credentials: true,
     },
   });
+  const activeChannels = new Map();
 
   io.use(async (socket, next) => {
     try {
@@ -76,6 +77,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         });
       }
       activeChannel = null;
+      activeChannels.delete(socket.id);
     };
 
     socket.on('join-channel', (payload = {}, callback) => runSocketHandler(socket, callback, async () => {
@@ -113,11 +115,18 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
       leaveActiveChannel(true);
       socket.join(nextRoom);
       activeChannel = {
+        userId: user.id,
         room: nextRoom,
         groupId,
         channelId,
         userName: `${user.firstName} ${user.lastName}`.trim(),
       };
+      activeChannels.set(socket.id, {
+        userId: user.id,
+        groupId,
+        channelId,
+        leave: () => leaveActiveChannel(true),
+      });
 
       const messages = await getDatabase()
         .collection('chatMessages')
@@ -216,6 +225,16 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
       leaveActiveChannel(true);
     });
   });
+
+  io.revokeUserFromChannel = (userId, groupId, channelId) => {
+    let revokedSockets = 0;
+    for (const active of activeChannels.values()) {
+      if (active.userId !== userId || active.groupId !== groupId || active.channelId !== channelId) continue;
+      active.leave();
+      revokedSockets += 1;
+    }
+    return revokedSockets;
+  };
 
   return io;
 }

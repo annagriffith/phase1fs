@@ -432,7 +432,7 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Auth interceptor | `src/app/services/auth.interceptor.spec.ts` | Bearer token on local API ports 3000/3100 and exclusion of unrelated hosts |
 | Registration behavior | `src/app/pages/register/register.page.spec.ts` | Required controls, validation, registration success/navigation, and duplicate-account errors |
 | Password migration | `test/password-migration.test.js` | Mocha/Chai: legacy hashing, preservation of existing hashes, count-only output, rerun safety |
-| Backend REST/MongoDB | `test/backend.test.js` | 19 Mocha/Chai integration cases: registration/password hashes, JWT authorization, profile isolation and persisted updates, Groups GET/405, group-admin scope, membership approval/rejection state, channel CRUD/member access, Super Admin group approval, age/bans, requests/audit, uploads, and Socket.IO persistence/isolation |
+| Backend REST/MongoDB | `test/backend.test.js` | 20 Mocha/Chai integration cases: registration/password hashes, JWT authorization, profile isolation and persisted updates, Groups GET/405, group-admin scope, membership approval/rejection state, channel CRUD/member access, already-connected socket revocation after channel removal, Super Admin group approval, age/bans, requests/audit, uploads, and Socket.IO persistence/isolation |
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
 | Socket.IO | `test/backend.test.js` | JWT socket auth, missing/tampered token rejection, authenticated sender identity, room join, delivery, isolation, persistence, presence |
 | Cypress E2E | `cypress/e2e/workflows.cy.js` | 5 real-browser workflows: registration/auth/logout/route protection, profile/image decoding, group membership, channel creation, moderation, role authorization, mobile layout |
@@ -452,7 +452,7 @@ npm run test:all
 npm run build
 ```
 
-Backend, Cypress, and Playwright suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. They use API port 3100; Cypress and Playwright use frontend port 4201. The aggregate command runs them sequentially and runners verify isolated ports are free before seeding. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. The most recent run passed frontend 39, backend 19, migration 1, Cypress 5, and Playwright 7 tests; `npm run build` passed with size-budget warnings. Run `npm run test:all` when ports 3100 and 4201 are free.
+Backend, Cypress, and Playwright suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. They use API port 3100; Cypress and Playwright use frontend port 4201. The aggregate command runs them sequentially and runners verify isolated ports are free before seeding. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. The most recent run passed frontend 39, backend 20, migration 1, Cypress 5, and Playwright 7 tests; `npm run build` passed with size-budget warnings. Run `npm run test:all` when ports 3100 and 4201 are free.
 
 ## 16. Installation and Running
 

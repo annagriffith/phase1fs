@@ -40,7 +40,7 @@ const seedUsers = [
     id: 1002,
     email: 'e2e-user-a@example.com',
     password: 'Password123!',
-    firstName: 'E2E',
+    firstName: 'Anna',
     lastName: 'Alpha',
     dateOfBirth: '1995-02-21',
     role: 'user',
@@ -245,8 +245,8 @@ test('authentication flow: invalid login, registration, valid login, logout, and
 
   const uniqueEmail = `e2e-register-${runId}-${Math.floor(Math.random() * 100000)}@example.com`;
   const password = 'Password123!';
-  await registerAndLogin(page, 'E2E', 'Register', uniqueEmail, password, '2000-05-20');
-  await waitForText(page, 'Welcome back, E2E');
+  await registerAndLogin(page, 'Anna', 'Register', uniqueEmail, password, '2000-05-20');
+  await waitForText(page, 'Welcome back, Anna');
   await captureSubmissionScreenshot(page, '03-dashboard.png');
 
   await page.goto(`${frontendUrl}/super-admin`);
@@ -268,7 +268,7 @@ test('regular user can edit profile, upload a profile image, and cannot access a
   await login(page, 'e2e-user-a@example.com', 'Password123!');
   await page.goto(`${frontendUrl}/profile`);
   await waitForText(page, 'My Profile');
-  await page.locator('#firstName').fill('E2E Updated');
+  await page.locator('#firstName').fill('Anna Updated');
   await page.locator('#lastName').fill('Alpha');
   await page.locator('#dateOfBirth').fill('1994-06-15');
   await page.locator('#password').fill('Password456!');
@@ -286,7 +286,7 @@ test('regular user can edit profile, upload a profile image, and cannot access a
   assert.ok(await page.locator('img.profile-avatar').evaluate((image) => image.naturalWidth > 0));
   await captureSubmissionScreenshot(page, '08-profile.png');
 
-  await page.locator('#firstName').fill('E2E');
+  await page.locator('#firstName').fill('Anna');
   await page.locator('#lastName').fill('Alpha');
   await page.locator('#dateOfBirth').fill('1995-02-21');
   await page.locator('#password').fill('Password123!');
@@ -383,7 +383,7 @@ test('chat access and real-time messaging work across two browser contexts', asy
   await waitForText(pageB, '# general');
 
   await pageA.locator('input[name="message"]').fill('typing status check');
-  await pageB.locator('.typing-indicator').getByText('E2E Alpha is typing...').waitFor({ state: 'visible', timeout: 10000 });
+  await pageB.locator('.typing-indicator').getByText('Anna Alpha is typing...').waitFor({ state: 'visible', timeout: 10000 });
   await captureSubmissionScreenshot(pageB, '06-chat-typing-live-members.png');
   await pageA.locator('input[name="message"]').fill('');
 

@@ -47,7 +47,7 @@ import { Subscription } from 'rxjs';
             <button type="submit" [disabled]="!channelJoined()">Send</button>
           </form>
         </section>
-        <aside class="members"><div class="members-heading"><h2>People here</h2><span>{{ users().length }}</span></div><p *ngFor="let user of users()"><span class="member-presence"></span>{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>Live channel members</small></aside>
+        <aside class="members"><div class="members-heading"><h2>People here</h2><span>{{ users().length }}</span></div><p *ngFor="let user of users()"><span class="member-presence"></span>{{ user.firstName }} {{ user.isGroupAdmin ? '(Group Admin)' : '' }}</p><small>Channel members</small></aside>
       </div>
     </main>
     </app-authenticated-shell>

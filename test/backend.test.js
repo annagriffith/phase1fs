@@ -369,6 +369,58 @@ it('creates channels only for the correct Group Admin and persists channel membe
   removedMemberSocket.disconnect();
 });
 
+it('revokes an already-connected channel member before later room broadcasts', async () => {
+  const removedUser = await connectSocket(3);
+  const authorizedUser = await connectSocket(2);
+  const otherChannelUser = await connectSocket(2);
+  assert.strictEqual((await joinChannel(removedUser, 10, 10)).ok, true);
+  assert.strictEqual((await joinChannel(authorizedUser, 10, 10)).ok, true);
+  assert.strictEqual((await joinChannel(otherChannelUser, 10, 11)).ok, true);
+
+  const leftNotice = waitForSocketEvent(authorizedUser, 'user-left');
+  const removal = await request('/api/groups/10/channels/10/members/3', withUser(2, { method: 'DELETE' }));
+  assert.strictEqual(removal.status, 200);
+  const leftEvent = await leftNotice;
+  assert.strictEqual(leftEvent.userId, 3);
+  assert.strictEqual(leftEvent.groupId, 10);
+  assert.strictEqual(leftEvent.channelId, 10);
+
+  const removedTypingError = waitForSocketEvent(removedUser, 'socket-error');
+  const noTypingLeak = nodeAssert.rejects(waitForSocketEvent(authorizedUser, 'user-typing', 200), /Timed out waiting for user-typing/);
+  removedUser.emit('typing', { isTyping: true });
+  assert.strictEqual((await removedTypingError).code, 'NOT_IN_CHANNEL');
+  await noTypingLeak;
+
+  const removedSendError = waitForSocketEvent(removedUser, 'socket-error');
+  const noImpersonatedMessage = nodeAssert.rejects(waitForSocketEvent(authorizedUser, 'chat-message', 200), /Timed out waiting for chat-message/);
+  removedUser.emit('send-message', { type: 'text', content: 'removed member attempt' });
+  assert.strictEqual((await removedSendError).code, 'NOT_IN_CHANNEL');
+  await noImpersonatedMessage;
+
+  const uploadForm = new FormData();
+  uploadForm.append('image', new Blob([Buffer.from('not used after authorization denial')], { type: 'image/png' }), 'removed.png');
+  uploadForm.append('groupId', '10');
+  uploadForm.append('channelId', '10');
+  const upload = await request('/api/chat/images', withUser(3, { method: 'POST', body: uploadForm }));
+  assert.strictEqual(upload.status, 403);
+
+  const acceptedMessage = waitForSocketEvent(authorizedUser, 'chat-message');
+  const removedUserNoDelivery = nodeAssert.rejects(waitForSocketEvent(removedUser, 'chat-message', 250), /Timed out waiting for chat-message/);
+  const otherChannelNoDelivery = nodeAssert.rejects(waitForSocketEvent(otherChannelUser, 'chat-message', 250), /Timed out waiting for chat-message/);
+  authorizedUser.emit('send-message', { type: 'text', content: 'authorized after revocation' });
+  const delivered = await acceptedMessage;
+  await removedUserNoDelivery;
+  await otherChannelNoDelivery;
+  assert.strictEqual(delivered.content, 'authorized after revocation');
+  assert.strictEqual(delivered.senderId, 2);
+
+  removedUser.disconnect();
+  authorizedUser.disconnect();
+  otherChannelUser.disconnect();
+  const restoreMembership = await request('/api/groups/10/channels/10/members/3', withUser(2, { method: 'POST' }));
+  assert.strictEqual(restoreMembership.status, 200);
+});
+
 it('persists a valid group request and audit log in MongoDB', async () => {
   const response = await request('/api/requests/group', withUser(3, { method: 'POST', ...jsonBody({ proposedName: `Requested ${Date.now()}`, description: 'A valid request', minimumAge: 18, themeColor: '#abcdef', message: 'test' }) }));
   assert.strictEqual(response.status, 201);

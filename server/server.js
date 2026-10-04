@@ -429,7 +429,7 @@ app.post('/api/groups', (req, res) => {
   return res.status(405).json({ message: 'Groups must be created by approving a group request.' });
 });
 
-app.delete('/api/groups/:groupId/members/:userId', (req, res) => {
+app.delete('/api/groups/:groupId/members/:userId', async (req, res) => {
   const requester = requireRequester(req, loadUsers());
   const groupId = toId(req.params.groupId);
   const userId = toId(req.params.userId);
@@ -440,10 +440,12 @@ app.delete('/api/groups/:groupId/members/:userId', (req, res) => {
   if (!canManageGroup(group, requester)) return res.status(403).json({ message: 'Not allowed to manage this group.' });
   if ((group.adminIds || []).includes(userId) && group.adminIds.length <= 1) return res.status(400).json({ message: 'The final group admin cannot be removed.' });
   if (!(group.memberIds || []).includes(userId)) return res.status(404).json({ message: 'User is not a group member.' });
+  const revokedChannelIds = loadChannels().filter((channel) => channel.groupId === groupId && (channel.memberIds || []).includes(userId)).map((channel) => channel.id);
   group.memberIds = group.memberIds.filter((id) => id !== userId);
   group.adminIds = (group.adminIds || []).filter((id) => id !== userId);
   saveGroups(groups);
   saveChannels(loadChannels().map((channel) => channel.groupId === groupId ? { ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== userId) } : channel));
+  for (const channelId of revokedChannelIds) chatIo?.revokeUserFromChannel(userId, groupId, channelId);
   addAuditLog('group_member_removed_by_admin', requester.id, 'group', groupId, { userId });
   return res.json(group);
 });
@@ -866,7 +868,7 @@ app.post('/api/admin/group-requests/:requestId/reject', (req, res) => {
   return res.json({ message: 'Group request rejected.' });
 });
 
-app.put('/api/groups/:groupId', (req, res) => {
+app.put('/api/groups/:groupId', async (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
   const groupId = toId(req.params.groupId);
@@ -937,6 +939,11 @@ app.put('/api/groups/:groupId', (req, res) => {
 
   saveGroups(groups);
   saveChannels(channels);
+  for (const userId of removedMemberIds) {
+    for (const channel of channels.filter((item) => item.groupId === group.id && !(item.memberIds || []).includes(userId))) {
+      chatIo?.revokeUserFromChannel(userId, group.id, channel.id);
+    }
+  }
   addAuditLog('group_updated', requester.id, 'group', group.id, {
     previousMinimumAge,
     updatedMinimumAge,
@@ -1240,7 +1247,7 @@ app.put('/api/groups/:groupId/channels/:channelId', (req, res) => {
   return res.json(channel);
 });
 
-app.delete('/api/groups/:groupId/channels/:channelId', (req, res) => {
+app.delete('/api/groups/:groupId/channels/:channelId', async (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
   const groupId = toId(req.params.groupId);
@@ -1259,9 +1266,11 @@ app.delete('/api/groups/:groupId/channels/:channelId', (req, res) => {
     return res.status(403).json({ message: 'Not allowed to manage this group.' });
   }
 
+  const memberIds = channel.memberIds || [];
   saveChannels(channels.filter((item) => item.id !== channelId));
   group.channelIds = (group.channelIds || []).filter((id) => id !== channelId);
   saveGroups(groups);
+  for (const userId of memberIds) chatIo?.revokeUserFromChannel(userId, groupId, channelId);
   addAuditLog('channel_deleted', requester.id, 'channel', channelId, { groupId });
   return res.json({ message: 'Channel deleted.' });
 });
@@ -1301,7 +1310,7 @@ app.post('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res) 
   return res.json(channel);
 });
 
-app.delete('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res) => {
+app.delete('/api/groups/:groupId/channels/:channelId/members/:userId', async (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
   const groupId = toId(req.params.groupId);
@@ -1326,6 +1335,7 @@ app.delete('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res
 
   channel.memberIds = channel.memberIds.filter((id) => id !== userId);
   saveChannels(channels);
+  chatIo?.revokeUserFromChannel(userId, groupId, channelId);
   addAuditLog('channel_member_removed', requester.id, 'channel', channelId, { userId, groupId });
   return res.json(channel);
 });
@@ -1364,7 +1374,7 @@ app.get('/api/groups/:groupId/ban-requests', (req, res) => {
   return res.json(loadRequests().filter((item) => item.type === 'banMember' && item.groupId === groupId && item.status === 'pending'));
 });
 
-app.post('/api/groups/:groupId/ban-requests/:requestId/approve', (req, res) => {
+app.post('/api/groups/:groupId/ban-requests/:requestId/approve', async (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
   const groupId = toId(req.params.groupId);
@@ -1378,12 +1388,14 @@ app.post('/api/groups/:groupId/ban-requests/:requestId/approve', (req, res) => {
   if (!banRequest) return res.status(404).json({ message: 'Pending ban request not found.' });
   if (banRequest.requesterId === requester.id) return res.status(403).json({ message: 'The reporter cannot approve their own request.' });
   if ((group.adminIds || []).includes(banRequest.targetUserId)) return res.status(400).json({ message: 'A group admin cannot be banned.' });
+  const revokedChannelIds = loadChannels().filter((channel) => channel.groupId === groupId && (channel.memberIds || []).includes(banRequest.targetUserId)).map((channel) => channel.id);
   group.memberIds = (group.memberIds || []).filter((id) => id !== banRequest.targetUserId);
   group.adminIds = (group.adminIds || []).filter((id) => id !== banRequest.targetUserId);
   group.bannedUserIds = [...new Set([...(group.bannedUserIds || []), banRequest.targetUserId])];
   const channels = loadChannels().map((channel) => channel.groupId === groupId ? { ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== banRequest.targetUserId) } : channel);
   banRequest.status = 'approved'; banRequest.reviewedBy = requester.id; banRequest.reviewedAt = new Date().toISOString();
   saveGroups(groups); saveChannels(channels); saveRequests(requests);
+  for (const channelId of revokedChannelIds) chatIo?.revokeUserFromChannel(banRequest.targetUserId, groupId, channelId);
   addAuditLog('group_member_banned', requester.id, 'group', groupId, { userId: banRequest.targetUserId, requestId });
   return res.json({ message: 'User permanently banned from group.' });
 });
@@ -1542,7 +1554,7 @@ app.get('/api/admin/delete-user-requests', (req, res) => {
   return res.json(loadRequests().filter((item) => item.type === 'deleteUser' && item.status === 'pending'));
 });
 
-app.post('/api/admin/delete-user-requests/:requestId/approve', (req, res) => {
+app.post('/api/admin/delete-user-requests/:requestId/approve', async (req, res) => {
   const users = loadUsers();
   const requester = getRequester(req, users);
   const requestId = toId(req.params.requestId);
@@ -1556,6 +1568,7 @@ app.post('/api/admin/delete-user-requests/:requestId/approve', (req, res) => {
   if (target.role === 'superAdmin') return res.status(400).json({ message: 'The Super Admin account cannot be deleted.' });
   const groups = loadGroups();
   if (groups.some((group) => (group.adminIds || []).length === 1 && group.adminIds[0] === target.id)) return res.status(400).json({ message: 'Assign another admin before deleting this user.' });
+  const revokedMemberships = loadChannels().filter((channel) => (channel.memberIds || []).includes(target.id)).map((channel) => ({ groupId: channel.groupId, channelId: channel.id }));
   const data = readDataStore();
   data.users = users.filter((user) => user.id !== target.id);
   data.bannedEmails = [...new Set([...data.bannedEmails, target.email.toLowerCase()])];
@@ -1563,6 +1576,7 @@ app.post('/api/admin/delete-user-requests/:requestId/approve', (req, res) => {
   data.channels = data.channels.map((channel) => ({ ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== target.id) }));
   deletionRequest.status = 'approved'; deletionRequest.reviewedBy = requester.id; deletionRequest.reviewedAt = new Date().toISOString();
   writeDataStore(data); saveRequests(requests);
+  for (const membership of revokedMemberships) chatIo?.revokeUserFromChannel(target.id, membership.groupId, membership.channelId);
   addAuditLog('user_permanently_deleted', requester.id, 'user', target.id, { email: target.email });
   return res.json({ message: 'User permanently deleted and email blocked.' });
 });
@@ -1604,7 +1618,7 @@ app.get('/api/admin/delete-group-requests', (req, res) => {
   return res.json(loadRequests().filter((item) => item.type === 'deleteGroup' && item.status === 'pending'));
 });
 
-app.post('/api/admin/delete-group-requests/:requestId/approve', (req, res) => {
+app.post('/api/admin/delete-group-requests/:requestId/approve', async (req, res) => {
   const requester = getRequester(req, loadUsers());
   const requestId = toId(req.params.requestId);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
@@ -1615,9 +1629,11 @@ app.post('/api/admin/delete-group-requests/:requestId/approve', (req, res) => {
   const groups = loadGroups();
   const group = groups.find((item) => item.id === groupRequest.groupId);
   if (!group) return res.status(404).json({ message: 'Group not found.' });
+  const revokedMemberships = loadChannels().filter((channel) => channel.groupId === group.id).flatMap((channel) => (channel.memberIds || []).map((userId) => ({ userId, channelId: channel.id })));
   const channels = loadChannels().filter((channel) => channel.groupId !== group.id);
   groupRequest.status = 'approved'; groupRequest.reviewedBy = requester.id; groupRequest.reviewedAt = new Date().toISOString();
   saveGroups(groups.filter((item) => item.id !== group.id)); saveChannels(channels); saveRequests(requests);
+  for (const membership of revokedMemberships) chatIo?.revokeUserFromChannel(membership.userId, group.id, membership.channelId);
   addAuditLog('group_deleted', requester.id, 'group', group.id, { requestId });
   return res.json({ message: 'Group deleted.' });
 });
