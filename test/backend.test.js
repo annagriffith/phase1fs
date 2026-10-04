@@ -371,12 +371,22 @@ it('creates channels only for the correct Group Admin and persists channel membe
 
 it('revokes an already-connected channel member before later room broadcasts', async () => {
   const removedUser = await connectSocket(3);
+  const removedUserSecond = await connectSocket(3);
   const authorizedUser = await connectSocket(2);
   const otherChannelUser = await connectSocket(2);
   assert.strictEqual((await joinChannel(removedUser, 10, 10)).ok, true);
+  assert.strictEqual((await joinChannel(removedUserSecond, 10, 10)).ok, true);
   assert.strictEqual((await joinChannel(authorizedUser, 10, 10)).ok, true);
   assert.strictEqual((await joinChannel(otherChannelUser, 10, 11)).ok, true);
 
+  const observedLeftEvents = [];
+  const observedTypingEvents = [];
+  const otherChannelLeftEvents = [];
+  const otherChannelTypingEvents = [];
+  authorizedUser.on('user-left', (event) => observedLeftEvents.push(event));
+  authorizedUser.on('user-typing', (event) => observedTypingEvents.push(event));
+  otherChannelUser.on('user-left', (event) => otherChannelLeftEvents.push(event));
+  otherChannelUser.on('user-typing', (event) => otherChannelTypingEvents.push(event));
   const leftNotice = waitForSocketEvent(authorizedUser, 'user-left');
   const removal = await request('/api/groups/10/channels/10/members/3', withUser(2, { method: 'DELETE' }));
   assert.strictEqual(removal.status, 200);
@@ -385,17 +395,30 @@ it('revokes an already-connected channel member before later room broadcasts', a
   assert.strictEqual(leftEvent.groupId, 10);
   assert.strictEqual(leftEvent.channelId, 10);
 
-  const removedTypingError = waitForSocketEvent(removedUser, 'socket-error');
-  const noTypingLeak = nodeAssert.rejects(waitForSocketEvent(authorizedUser, 'user-typing', 200), /Timed out waiting for user-typing/);
-  removedUser.emit('typing', { isTyping: true });
-  assert.strictEqual((await removedTypingError).code, 'NOT_IN_CHANNEL');
-  await noTypingLeak;
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.strictEqual(observedLeftEvents.length, 1);
+  assert.strictEqual(observedTypingEvents.length, 1);
+  assert.strictEqual(observedTypingEvents[0].userId, 3);
+  assert.strictEqual(observedTypingEvents[0].groupId, 10);
+  assert.strictEqual(observedTypingEvents[0].channelId, 10);
+  assert.strictEqual(observedTypingEvents[0].isTyping, false);
+  assert.strictEqual(otherChannelLeftEvents.length, 0);
+  assert.strictEqual(otherChannelTypingEvents.length, 0);
 
-  const removedSendError = waitForSocketEvent(removedUser, 'socket-error');
-  const noImpersonatedMessage = nodeAssert.rejects(waitForSocketEvent(authorizedUser, 'chat-message', 200), /Timed out waiting for chat-message/);
-  removedUser.emit('send-message', { type: 'text', content: 'removed member attempt' });
-  assert.strictEqual((await removedSendError).code, 'NOT_IN_CHANNEL');
-  await noImpersonatedMessage;
+  for (const removedSocket of [removedUser, removedUserSecond]) {
+    assert.strictEqual(removedSocket.connected, true);
+    const typingError = waitForSocketEvent(removedSocket, 'socket-error');
+    removedSocket.emit('typing', { isTyping: true });
+    assert.strictEqual((await typingError).code, 'NOT_IN_CHANNEL');
+    const sendError = waitForSocketEvent(removedSocket, 'socket-error');
+    removedSocket.emit('send-message', { type: 'text', content: 'removed member attempt' });
+    assert.strictEqual((await sendError).code, 'NOT_IN_CHANNEL');
+  }
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.strictEqual(observedLeftEvents.length, 1);
+  assert.strictEqual(observedTypingEvents.length, 1);
+  assert.strictEqual(otherChannelLeftEvents.length, 0);
+  assert.strictEqual(otherChannelTypingEvents.length, 0);
 
   const uploadForm = new FormData();
   uploadForm.append('image', new Blob([Buffer.from('not used after authorization denial')], { type: 'image/png' }), 'removed.png');
@@ -406,15 +429,20 @@ it('revokes an already-connected channel member before later room broadcasts', a
 
   const acceptedMessage = waitForSocketEvent(authorizedUser, 'chat-message');
   const removedUserNoDelivery = nodeAssert.rejects(waitForSocketEvent(removedUser, 'chat-message', 250), /Timed out waiting for chat-message/);
+  const removedUserSecondNoDelivery = nodeAssert.rejects(waitForSocketEvent(removedUserSecond, 'chat-message', 250), /Timed out waiting for chat-message/);
   const otherChannelNoDelivery = nodeAssert.rejects(waitForSocketEvent(otherChannelUser, 'chat-message', 250), /Timed out waiting for chat-message/);
   authorizedUser.emit('send-message', { type: 'text', content: 'authorized after revocation' });
   const delivered = await acceptedMessage;
-  await removedUserNoDelivery;
-  await otherChannelNoDelivery;
+  await Promise.all([removedUserNoDelivery, removedUserSecondNoDelivery, otherChannelNoDelivery]);
   assert.strictEqual(delivered.content, 'authorized after revocation');
   assert.strictEqual(delivered.senderId, 2);
+  assert.strictEqual(observedLeftEvents.length, 1);
+  assert.strictEqual(observedTypingEvents.length, 1);
+  assert.strictEqual(otherChannelLeftEvents.length, 0);
+  assert.strictEqual(otherChannelTypingEvents.length, 0);
 
   removedUser.disconnect();
+  removedUserSecond.disconnect();
   authorizedUser.disconnect();
   otherChannelUser.disconnect();
   const restoreMembership = await request('/api/groups/10/channels/10/members/3', withUser(2, { method: 'POST' }));

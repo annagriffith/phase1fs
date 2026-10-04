@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Group } from '../../models/group';
@@ -612,12 +612,12 @@ export class GroupsPage implements OnInit {
   proposalError = signal('');
   proposalName = '';
   proposalDescription = '';
-  isProposalAdmin = computed(() => {
+  isProposalAdmin(): boolean {
     const groupId = this.proposalGroupId();
     if (groupId === null || this.currentUserId === null) return false;
     const group = this.filteredGroups().find((g) => g.id === groupId);
     return group ? (group.adminIds || []).includes(this.currentUserId) : false;
-  });
+  }
 
   constructor(
     private readonly api: ApiService
@@ -658,11 +658,11 @@ export class GroupsPage implements OnInit {
     const today = new Date();
     return today.getFullYear() - birthDate.getFullYear() - ((today.getMonth() < birthDate.getMonth() || (today.getMonth() === birthDate.getMonth() && today.getDate() < birthDate.getDate())) ? 1 : 0);
   }
-  filteredGroups = computed(() => {
+  filteredGroups(): Group[] {
     const term = this.searchTerm().trim().toLowerCase();
     const groups = this.myGroups().concat(this.availableGroups());
     return term ? groups.filter((group) => `${group.name} ${group.description}`.toLowerCase().includes(term)) : groups;
-  });
+  }
 
   requestJoin(groupId: number): void {
     if (!this.currentUserId) return;

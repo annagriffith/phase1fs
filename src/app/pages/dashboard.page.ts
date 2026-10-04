@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../services/api.service';
 import { Group } from '../models/group';
@@ -378,12 +378,14 @@ export class DashboardPage implements OnInit {
   pendingUserReportCount = signal(0);
   pendingDeletionRequestCount = signal(0);
 
-  pendingRequests = computed(() => this.myRequests().filter((request) => request.status === 'pending'));
+  pendingRequests(): AppRequest[] {
+    return this.myRequests().filter((request) => request.status === 'pending');
+  }
 
-  discoverGroups = computed(() => {
+  discoverGroups(): Group[] {
     const memberGroupIds = new Set(this.myGroups().map((group) => group.id));
     return this.groups().filter((group) => !memberGroupIds.has(group.id));
-  });
+  }
 
   constructor(
     private readonly api: ApiService,

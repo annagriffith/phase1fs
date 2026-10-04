@@ -1,6 +1,6 @@
 # Better Chat Runtime Screenshots
 
-These PNGs are captured by the Playwright concurrent-user E2E suite from the running Angular/Express application using the isolated `betterchat_test` database and seeded synthetic accounts. They are desktop/mobile viewport captures, not mockups. Recreate them with `npm run test:playwright` while ports 3100 and 4201 are free; the harness never uses the normal `betterchat` database.
+These PNGs are Cypress desktop/mobile viewport captures of the running Angular/Express application with seeded synthetic accounts. Recreate them with `npm run test:cypress` while isolated ports 3100 and 4201 are free. The runner uses `betterchat_test`, stops only the child processes it starts, and never accesses the normal `betterchat` database.
 
 | File | Screen or state |
 | --- | --- |

@@ -1,4 +1,4 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -328,7 +328,9 @@ export class SuperAdminPage {
   reasonError = '';
   selectedUser = signal<(User & { groupIds: number[]; groupMemberships: { groupId: number; name: string; isAdmin: boolean }[]; adminGroupNames: string[]; channelIds: number[]; channelMemberships: { channelId: number; name: string; groupName: string }[]; groupBanned?: boolean }) | null>(null);
 
-  auditTypes = computed(() => [...new Set(this.logs().map((log) => log.action))]);
+  auditTypes(): string[] {
+    return [...new Set(this.logs().map((log) => log.action))];
+  }
   get filteredLogs(): AuditLog[] {
     const search = this.auditSearch.trim().toLowerCase();
     return this.logs().filter((log) => {

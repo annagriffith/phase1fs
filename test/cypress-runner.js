@@ -14,7 +14,7 @@ const apiUrl = `http://127.0.0.1:${apiPort}/api`;
 const frontendUrl = `http://127.0.0.1:${frontendPort}`;
 const users = [
   { id: 1001, email: 'e2e-superadmin@example.com', password: 'Password123!', firstName: 'E2E', lastName: 'Super', dateOfBirth: '1985-01-10', role: 'superAdmin', banned: false },
-  { id: 1002, email: 'e2e-user-a@example.com', password: 'Password123!', firstName: 'E2E', lastName: 'Alpha', dateOfBirth: '1995-02-21', role: 'user', banned: false },
+  { id: 1002, email: 'e2e-user-a@example.com', password: 'Password123!', firstName: 'Anna', lastName: 'Alpha', dateOfBirth: '1995-02-21', role: 'user', banned: false },
   { id: 1003, email: 'e2e-user-b@example.com', password: 'Password123!', firstName: 'E2E', lastName: 'Beta', dateOfBirth: '1997-07-17', role: 'user', banned: false },
   { id: 1004, email: 'e2e-user-c@example.com', password: 'Password123!', firstName: 'E2E', lastName: 'Gamma', dateOfBirth: '2001-12-01', role: 'user', banned: false },
 ];

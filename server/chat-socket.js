@@ -58,7 +58,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
 
     // A socket has one active room; event handlers recheck membership and derive sender identity from socket.userId.
     const leaveActiveChannel = (broadcastEvent) => {
-      if (!activeChannel) return;
+      if (!activeChannel) return null;
       const previous = activeChannel;
       socket.leave(previous.room);
       if (broadcastEvent) {
@@ -78,6 +78,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
       }
       activeChannel = null;
       activeChannels.delete(socket.id);
+      return previous;
     };
 
     socket.on('join-channel', (payload = {}, callback) => runSocketHandler(socket, callback, async () => {
@@ -125,7 +126,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         userId: user.id,
         groupId,
         channelId,
-        leave: () => leaveActiveChannel(true),
+        leave: (broadcastEvent = true) => leaveActiveChannel(broadcastEvent),
       });
 
       const messages = await getDatabase()
@@ -227,13 +228,28 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
   });
 
   io.revokeUserFromChannel = (userId, groupId, channelId) => {
-    let revokedSockets = 0;
-    for (const active of activeChannels.values()) {
-      if (active.userId !== userId || active.groupId !== groupId || active.channelId !== channelId) continue;
-      active.leave();
-      revokedSockets += 1;
+    const matchingSockets = [...activeChannels.values()].filter((active) =>
+      active.userId === userId && active.groupId === groupId && active.channelId === channelId,
+    );
+    const previous = matchingSockets[0]?.leave(false);
+    for (const active of matchingSockets.slice(1)) active.leave(false);
+
+    if (previous) {
+      io.to(previous.room).emit('user-typing', {
+        userId,
+        userName: previous.userName,
+        groupId,
+        channelId,
+        isTyping: false,
+      });
+      io.to(previous.room).emit('user-left', {
+        userId,
+        userName: previous.userName,
+        groupId,
+        channelId,
+      });
     }
-    return revokedSockets;
+    return matchingSockets.length;
   };
 
   return io;

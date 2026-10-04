@@ -52,7 +52,6 @@ Versions below are taken from `package.json`.
 | Vitest | `^4.1.11` | Angular test runner through the Angular unit-test builder |
 | Mocha / Chai | `^11.8.0` / `^4.5.0` | Backend and migration test runner/assertions |
 | Cypress | `^16.1.1` | Browser E2E for sequential user workflows |
-| Playwright | `^1.63.0` | Concurrent-browser E2E for simultaneous two-user chat |
 
 MongoDB access uses the official `mongodb` package. Mongoose is not used.
 
@@ -96,7 +95,7 @@ server/                  Express server and MongoDB-backed runtime modules
 server/data/data.json    Legacy Phase 1 migration source; stored user passwords are bcrypt hashes
 server/uploads/          Runtime-generated image files, ignored by Git
 cypress/                 Cypress sequential browser workflow specs
-test/                    Mocha backend/migration tests and Playwright concurrent-user E2E
+test/                    Mocha backend/migration tests; Cypress browser workflows
 cypress.config.cjs       Cypress browser-run configuration
 TESTING.md               Test framework and command notes
 phase2.md               Phase 2 technical documentation
@@ -436,7 +435,6 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
 | Socket.IO | `test/backend.test.js` | JWT socket auth, missing/tampered token rejection, authenticated sender identity, room join, delivery, isolation, persistence, presence |
 | Cypress E2E | `cypress/e2e/workflows.cy.js` | 5 real-browser workflows: registration/auth/logout/route protection, profile/image decoding, group membership, channel creation, moderation, role authorization, mobile layout |
-| Playwright E2E | `test/e2e.test.js` | 7 real-browser workflows including two-context chat, typing/presence, room access, text/image delivery, avatar decoding, and persistence after reload |
 
 Commands actually configured in `package.json`:
 
@@ -446,13 +444,12 @@ npm run test:frontend
 npm run test:backend
 npm run test:migration
 npm run test:cypress
-npm run test:playwright
 npm run test:e2e
 npm run test:all
 npm run build
 ```
 
-Backend, Cypress, and Playwright suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. They use API port 3100; Cypress and Playwright use frontend port 4201. The aggregate command runs them sequentially and runners verify isolated ports are free before seeding. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. The most recent run passed frontend 39, backend 20, migration 1, Cypress 5, and Playwright 7 tests; `npm run build` passed with size-budget warnings. Run `npm run test:all` when ports 3100 and 4201 are free.
+Backend and Cypress suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. They use API port 3100; Cypress uses frontend port 4201. The aggregate command runs suites sequentially and the runner verifies isolated ports are free before seeding. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. The latest validated counts are frontend 39, backend 20, migration 1, and Cypress 5; `npm run build` passed with configured size-budget warnings. Run `npm run test:all` when ports 3100 and 4201 are free.
 
 ## 16. Installation and Running
 
@@ -520,7 +517,7 @@ The application starts with the existing MongoDB data configured by `MONGODB_DB`
 | Text chat | Socket.IO rooms, validation, MongoDB history, join/leave events |
 | Images | Profile images plus validated multipart image messages, local generated files, MongoDB metadata, and room broadcast |
 | Validation | Angular UX checks plus authoritative server checks |
-| Automated tests | Angular/Vitest, Mocha/Chai backend integration, Cypress browser workflows, and Playwright concurrent-user E2E |
+| Automated tests | Angular/Vitest, Mocha/Chai backend integration including concurrent Socket.IO clients, and Cypress browser workflows |
 
 ## 19. Current Screens and Storyboards
 
@@ -537,7 +534,7 @@ The application starts with the existing MongoDB data configured by `MONGODB_DB`
 | Super Admin | Super Admin | Manage system requests | Users, reports, deletions, audit logs |
 | Chat Room | Authorized channel members | Real-time conversation | Read history, send text, attach image |
 
-The original Phase 1 design boards remain at `design/storyboards/sb.png` and `design/desktop/11.png`, `design/desktop/22.png`, and `design/desktop/33.png`. Revised implemented flows are documented in [design/storyboards/phase2-current-flows.md](design/storyboards/phase2-current-flows.md). Real Chromium screenshots captured by `test/e2e.test.js` are stored in `design/submission-screenshots/` at the Playwright desktop viewport. They use the isolated seeded test application, not the live database.
+The original Phase 1 design boards remain at `design/storyboards/sb.png` and `design/desktop/11.png`, `design/desktop/22.png`, and `design/desktop/33.png`. Revised implemented flows are documented in [design/storyboards/phase2-current-flows.md](design/storyboards/phase2-current-flows.md). Cypress refreshes the desktop and mobile application captures in `design/submission-screenshots/` from the isolated seeded test application.
 
 | Runtime screen/state | Capture |
 | --- | --- |
@@ -571,7 +568,7 @@ Mobile viewport captures (390 x 844) also verify no document-level horizontal ov
 | Chat | Prototype/local interface | Socket.IO rooms, persistent text history, presence events |
 | Images | Not implemented | Validated image messages and controlled local upload storage |
 | Validation | Basic workflow checks | Client and server validation with safe error responses |
-| Testing | Basic Angular tests | Angular/Vitest, Mocha/Chai backend integration, Cypress workflows, and retained Playwright concurrent-user E2E |
+| Testing | Basic Angular tests | Angular/Vitest, Mocha/Chai concurrent Socket.IO integration, and Cypress browser workflows |
 | UI | Initial Angular interface | Responsive, accessible navigation and chat polish |
 
 ## 21. Security and Design Considerations

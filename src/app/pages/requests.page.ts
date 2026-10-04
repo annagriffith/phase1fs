@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../services/api.service';
 import { AppRequest, RequestStatus } from '../models/request';
@@ -85,7 +85,9 @@ export class RequestsPage implements OnInit {
   filter = signal<RequestFilter>('all');
   message = signal('');
 
-  filteredRequests = computed(() => this.filter() === 'all' ? this.requests() : this.requests().filter((request) => request.status === this.filter()));
+  filteredRequests(): AppRequest[] {
+    return this.filter() === 'all' ? this.requests() : this.requests().filter((request) => request.status === this.filter());
+  }
 
   constructor(private readonly api: ApiService) {}
 

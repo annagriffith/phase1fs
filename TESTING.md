@@ -5,9 +5,8 @@
 - Angular frontend: Angular unit-test builder with Vitest.
 - Backend and Socket.IO: Mocha with Chai assertions, the official `mongodb` driver and `socket.io-client`.
 - E2E user workflows: Cypress, launched by an isolated Node.js harness.
-- Concurrent two-user Socket.IO E2E: Playwright, retained for two simultaneous authenticated browser contexts.
 
-Cypress is the course-aligned browser workflow runner. Playwright is retained only for the actual two-browser scenario: it keeps two independently authenticated users connected while checking immediate message delivery, typing/presence, and room isolation. Replacing that case with a single controlled browser would lose the current concurrent-user verification.
+Concurrent Socket.IO behavior is tested with Mocha and multiple authenticated `socket.io-client` connections. The backend tests check room delivery/isolation, typing and presence, image broadcasts, and revocation while the sockets remain connected. Cypress covers browser workflows.
 
 ## Prerequisites
 
@@ -22,7 +21,6 @@ npm run test:frontend
 npm run test:backend
 npm run test:migration
 npm run test:cypress
-npm run test:playwright
 npm run test:e2e
 npm run test:all
 ```
@@ -37,8 +35,8 @@ The Mocha backend suite starts the real Express/Socket.IO server on port `3100`,
 
 The migration suite checks safe, idempotent bcrypt migration of legacy password records in a dedicated test database.
 
-The Cypress suite starts the real backend against `betterchat_test` on port `3100` and Angular dev server on port `4201`. It tests registration, login/logout, protected routes, profile editing and decoded images, group membership approval, channel creation, group moderation, Super Admin access, regular-user denial, and mobile layout. The Playwright suite uses two simultaneous browser contexts to verify real-time messages both directions, typing/presence, room access, image delivery, sender avatars, and persisted messages after reload. Playwright creates the documented screenshots under `design/submission-screenshots/`; each harness cleans only image files referenced by its seeded test data, drops only `betterchat_test`, and stops only child processes it started.
+The Cypress suite starts the real backend against `betterchat_test` on port `3100` and Angular dev server on port `4201`. It tests registration, login/logout, protected routes, profile editing and decoded images, group membership approval, channel creation, group moderation, Super Admin access, regular-user denial, and mobile layout. It refreshes the desktop/mobile captures under `design/submission-screenshots/`; the two-user chat screenshots use an authenticated `socket.io-client` peer alongside the browser user.
 
-Most recent completed run: Angular 39 passed; Mocha backend 20 passed; migration 1 passed; Cypress 5 passed; Playwright 7 passed; production build passed with configured size-budget warnings. The backend count includes a regression test proving an already-connected removed channel member immediately loses room access (no later broadcasts, typing, or sends), plus six focused additions for profile persistence/password hashing, authenticated Groups GET and disabled create, own-group admin scope, join approval/rejection persistence and authorization, channel creation/assignment/removal with socket access revocation, and Super Admin group-request approval.
+Most recent completed run: Angular 39 passed; Mocha backend 20 passed; migration 1 passed; Cypress 5 passed; production build passed with configured size-budget warnings. The backend count includes a multi-socket regression proving revoked members remain connected but cannot type/send/receive, peers receive one typing-off and one leave event, and unrelated rooms are unaffected.
 
-No suite drops or clears the normal `betterchat` database. The backend, Cypress, and Playwright suites share `betterchat_test` and API port `3100`; `npm run test:e2e` runs Cypress then Playwright sequentially. Do not run them concurrently. E2E uses frontend port `4201`, so the normal frontend on `4200` is not used. Both E2E runners verify their required ports are free before seeding or dropping the test database.
+No suite drops or clears the normal `betterchat` database. The backend and Cypress suites use `betterchat_test` and API port `3100`; `npm run test:e2e` runs Cypress. Cypress uses frontend port `4201`, so the normal frontend on `4200` is not used. Runners verify required test ports are free before seeding or dropping the test database. The migration suite uses its separate isolated `betterchat_password_migration_test` database.
