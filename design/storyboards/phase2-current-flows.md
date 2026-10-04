@@ -1,6 +1,6 @@
 # Better Chat Phase 2 Current-State Storyboards
 
-These flows describe the implemented application and correspond to the real-browser captures in `design/submission-screenshots/`. The original Phase 1 storyboard remains available as `sb.png`; this file updates the flows for JWT sessions, MongoDB persistence, role-specific administration, and Socket.IO chat.
+These flows describe the implemented application and correspond to the real-browser captures in `design/submission-screenshots/`. The original Phase 1 storyboard remains available as `sb.png`; this file updates the flows for MongoDB persistence, role-specific administration, and Socket.IO chat.
 
 ## Regular User
 
@@ -23,7 +23,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A[JWT Login] --> B[Open Assigned Group Administration]
+  A[Login] --> B[Open Assigned Group Administration]
   B --> C[Review Join Requests]
   B --> D[Create and Manage Channels]
   B --> E[Review Group Reports and Ban Requests]
@@ -33,13 +33,13 @@ flowchart LR
   F --> G
 ```
 
-Group Admin permissions are scoped to groups where the authenticated user ID is in `adminIds`; this does not grant Super Admin access.
+Group Admin permissions are checked against groups where the identified user ID is in `adminIds`; this does not grant Super Admin access. The numeric ID is client-supplied and does not prove account ownership.
 
 ## Super Admin
 
 ```mermaid
 flowchart LR
-  A[JWT Login] --> B[Super Admin Dashboard]
+  A[Login] --> B[Super Admin Dashboard]
   B --> C[Review Group Requests]
   B --> D[Manage Users and Blocked Emails]
   B --> E[Review System Requests]
@@ -54,7 +54,7 @@ sequenceDiagram
   participant S as Express and Socket.IO
   participant DB as MongoDB
   participant B as User B browser
-  A->>S: Connect with JWT, join authorized channel
+  A->>S: Connect with numeric user ID, request channel join
   S->>DB: Load channel history
   S-->>A: channel-history
   S-->>B: user-joined
@@ -62,7 +62,7 @@ sequenceDiagram
   S->>DB: Persist text before broadcast
   S-->>A: chat-message
   S-->>B: chat-message
-  B->>S: Upload image through authenticated REST
+  B->>S: Upload image through REST with x-user-id
   S->>DB: Persist image message metadata
   S-->>A: chat-message with image URL
   S-->>B: chat-message with image URL

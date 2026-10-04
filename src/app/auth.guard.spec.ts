@@ -23,9 +23,8 @@ describe('route guards', () => {
   const route = { data: {}, paramMap: { get: () => null } } as never;
   const state = {} as never;
 
-  it('sends a token-backed visitor to dashboard after server validation', async () => {
+  it('sends a stored user to dashboard after server validation', async () => {
     localStorage.setItem('currentUser', JSON.stringify({ id: 1, role: 'superAdmin' }));
-    localStorage.setItem('authToken', 'signed-token');
     TestBed.overrideProvider(ApiService, {
       useValue: { getProfile: () => of({ id: 1 }) },
     });
@@ -37,21 +36,18 @@ describe('route guards', () => {
     expect(TestBed.runInInjectionContext(() => authGuard(route, state))).toBe(loginUrl);
   });
 
-  it('allows a token-backed user through after server profile validation', async () => {
+  it('allows a stored user through after server profile validation', async () => {
     localStorage.setItem('currentUser', JSON.stringify({ id: 1, role: 'user' }));
-    localStorage.setItem('authToken', 'signed-token');
     const result = TestBed.runInInjectionContext(() => authGuard(route, state));
     expect(await firstValueFrom(result as Observable<unknown>)).toBe(true);
   });
 
-  it('clears stale local authentication when server validation fails', async () => {
+  it('clears a stale stored user when server validation fails', async () => {
     localStorage.setItem('currentUser', JSON.stringify({ id: 1, role: 'user' }));
-    localStorage.setItem('authToken', 'stale-token');
     TestBed.overrideProvider(ApiService, { useValue: { getProfile: () => throwError(() => ({ status: 401 })) } });
     const result = TestBed.runInInjectionContext(() => authGuard(route, state));
     expect(await firstValueFrom(result as Observable<unknown>)).toBe(loginUrl);
     expect(localStorage.getItem('currentUser')).toBeNull();
-    expect(localStorage.getItem('authToken')).toBeNull();
   });
 
   it('redirects a regular user away from Super Admin routes', () => {

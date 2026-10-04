@@ -73,7 +73,7 @@ async function seedIsolatedDatabase() {
 async function startChildren() {
   apiProcess = spawn(process.execPath, [path.join(root, 'server', 'server.js')], {
     cwd: root,
-    env: { ...process.env, PORT: String(apiPort), MONGODB_URI: mongoUri, MONGODB_DB: databaseName, JWT_SECRET: 'cypress-isolated-test-secret-at-least-32-characters' },
+    env: { ...process.env, PORT: String(apiPort), MONGODB_URI: mongoUri, MONGODB_DB: databaseName },
     stdio: 'ignore',
   });
   await waitForHttp(`${apiUrl}/test`, [apiProcess]);

@@ -13,8 +13,8 @@ function connectSocketPeer({ email, password, groupId = 2001, channelId = 2001 }
     body: JSON.stringify({ email, password }),
   }).then(async (response) => {
     if (!response.ok) throw new Error(`Socket peer login failed with status ${response.status}.`);
-    const { token } = await response.json();
-    socketPeer = io(apiUrl, { auth: { token }, reconnection: false });
+    const { user } = await response.json();
+    socketPeer = io(apiUrl, { auth: { userId: user.id }, reconnection: false });
     await new Promise((resolve, reject) => {
       socketPeer.once('connect', resolve);
       socketPeer.once('connect_error', reject);

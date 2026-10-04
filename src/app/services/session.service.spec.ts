@@ -16,9 +16,8 @@ describe('SessionService', () => {
 
   it('stores and reads the current user without a password', () => {
     const service = new SessionService();
-    service.setSession(user, 'signed-test-token');
+    service.setCurrentUser(user);
     expect(service.getCurrentUser()).toEqual(user);
-    expect(service.getToken()).toBe('signed-test-token');
     expect(localStorage.getItem('currentUser')).not.toContain('password');
   });
 
@@ -27,14 +26,12 @@ describe('SessionService', () => {
     const service = new SessionService();
     expect(service.getCurrentUser()).toBeNull();
     expect(localStorage.getItem('currentUser')).toBeNull();
-    expect(localStorage.getItem('authToken')).toBeNull();
   });
 
-  it('clears user and token state on logout', () => {
+  it('clears the current user on logout', () => {
     const service = new SessionService();
-    service.setSession(user, 'signed-test-token');
+    service.setCurrentUser(user);
     service.clear();
     expect(service.getCurrentUser()).toBeNull();
-    expect(service.getToken()).toBeNull();
   });
 });

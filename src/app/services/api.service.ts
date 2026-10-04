@@ -18,8 +18,8 @@ export class ApiService {
 
   constructor(private readonly http: HttpClient) {}
 
-  login(email: string, password: string): Observable<{ user: Omit<User, 'password'>; token: string }> {
-    return this.http.post<{ user: Omit<User, 'password'>; token: string }>(`${this.baseUrl}/login`, { email, password });
+  login(email: string, password: string): Observable<{ user: Omit<User, 'password'> }> {
+    return this.http.post<{ user: Omit<User, 'password'> }>(`${this.baseUrl}/login`, { email, password });
   }
 
   uploadChatImage(groupId: number, channelId: number, requesterId: number, image: File, caption = ''): Observable<{
@@ -338,6 +338,6 @@ export class ApiService {
   }
 
   private asRequesterHeader(requesterId: number): HttpHeaders {
-    return new HttpHeaders();
+    return new HttpHeaders({ 'x-user-id': String(requesterId) });
   }
 }

@@ -5,14 +5,11 @@ import { catchError, throwError } from 'rxjs';
 import { SessionService } from './session.service';
 import { SocketService } from './socket.service';
 
-export const authInterceptor: HttpInterceptorFn = (request, next) => {
+export const sessionErrorInterceptor: HttpInterceptorFn = (request, next) => {
   const session = inject(SessionService);
-  const token = session.getToken();
-  const isLocalApiRequest = /^http:\/\/localhost:(?:3000|3100)\/api\//.test(request.url);
-  if (!token || !isLocalApiRequest) return next(request);
   const router = inject(Router);
   const socket = inject(SocketService);
-  return next(request.clone({ setHeaders: { Authorization: `Bearer ${token}` } })).pipe(
+  return next(request).pipe(
     catchError((error) => {
       if (error.status === 401 && !/\/api\/(login|register)(\/|$)/.test(request.url)) {
         session.clear();

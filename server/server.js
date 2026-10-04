@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
-const { assertJwtSecret, createAuthToken, createAuthenticateRequest } = require('./auth');
+const { createIdentifyRequester } = require('./auth');
 const { hashPassword, verifyPassword } = require('./passwords');
 const { createChatSocketServer, initializeChatMessages, roomName } = require('./chat-socket');
 const {
@@ -24,7 +24,6 @@ const {
 const app = express();
 const httpServer = http.createServer(app);
 const PORT = Number(process.env.PORT || 3000);
-const jwtSecret = process.env.JWT_SECRET;
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 let chatIo;
@@ -45,7 +44,7 @@ const upload = multer({
 app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(UPLOADS_DIR, { fallthrough: false }));
-app.use('/api', createAuthenticateRequest({ getDatabase: getMongoDatabase, secret: jwtSecret }));
+app.use('/api', createIdentifyRequester({ getDatabase: getMongoDatabase }));
 
 function loadUsers() {
   return readDataStore().users.map(ensureDateOfBirth);
@@ -146,7 +145,7 @@ function getUserById(users, userId) {
 }
 
 function getRequester(req, users) {
-  return req.authUser || null;
+  return req.requester || null;
 }
 
 function isGroupAdmin(group, userId) {
@@ -339,7 +338,7 @@ app.post('/api/login', async (req, res) => {
   }
 
   const { password: omittedPassword, ...safeUser } = user;
-  return res.json({ user: safeUser, token: createAuthToken(user.id, jwtSecret) });
+  return res.json({ user: safeUser });
 });
 
 app.post('/api/register', async (req, res) => {
@@ -531,7 +530,7 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
   const groups = loadGroups();
   const requests = loadRequests();
   const groupId = toId(req.params.groupId);
-  const userId = req.authUser.id;
+  const userId = req.requester.id;
 
   if (Number.isNaN(userId) || Number.isNaN(groupId)) {
     return res.status(400).json({ message: 'Invalid userId or groupId.' });
@@ -674,7 +673,7 @@ app.post('/api/groups/:groupId/join-requests/:requestId/reject', (req, res) => {
 app.post('/api/requests/group', (req, res) => {
   const users = loadUsers();
   const requests = loadRequests();
-  const requesterId = req.authUser.id;
+  const requesterId = req.requester.id;
   const requester = getUserById(users, requesterId);
 
   if (!requester) {
@@ -1699,7 +1698,6 @@ app.use((error, req, res, next) => {
 
 async function startServer() {
   try {
-    assertJwtSecret(jwtSecret);
     const database = await connectToMongoDB();
     await initializeMongoStore(database);
     await initializeChatMessages(database);
@@ -1708,7 +1706,6 @@ async function startServer() {
       loadUsers,
       loadGroups,
       loadChannels,
-      secret: jwtSecret,
     });
     httpServer.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);

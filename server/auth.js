@@ -1,67 +1,34 @@
-const jwt = require('jsonwebtoken');
-
-const TOKEN_ISSUER = 'better-chat';
-const TOKEN_LIFETIME = '8h';
-
-function assertJwtSecret(secret) {
-  if (typeof secret !== 'string' || Buffer.byteLength(secret) < 32) {
-    throw new Error('JWT_SECRET must be configured with at least 32 characters before starting Better Chat.');
-  }
+function requesterIdFromHeader(header) {
+  if (typeof header !== 'string' || !/^\d+$/.test(header)) return null;
+  const userId = Number(header);
+  return Number.isSafeInteger(userId) && userId > 0 ? userId : null;
 }
 
-function createAuthToken(userId, secret) {
-  assertJwtSecret(secret);
-  return jwt.sign({}, secret, {
-    algorithm: 'HS256',
-    subject: String(userId),
-    issuer: TOKEN_ISSUER,
-    expiresIn: TOKEN_LIFETIME,
-  });
-}
-
-function verifyAuthToken(token, secret) {
-  assertJwtSecret(secret);
-  const payload = jwt.verify(token, secret, {
-    algorithms: ['HS256'],
-    issuer: TOKEN_ISSUER,
-  });
-  const userId = Number(payload.sub);
-  if (!Number.isSafeInteger(userId) || userId < 1) throw new Error('Invalid token subject.');
-  return userId;
-}
-
-function bearerTokenFromHeader(header) {
-  if (typeof header !== 'string') return null;
-  const match = /^Bearer\s+([^\s]+)$/i.exec(header);
-  return match ? match[1] : null;
-}
-
-// Revalidate the token subject against MongoDB on each request so deleted or banned users lose access immediately.
-function createAuthenticateRequest({ getDatabase, secret }) {
+function createIdentifyRequester({ getDatabase }) {
   const publicRoutes = new Set([
     'GET /test',
     'POST /login',
     'POST /register',
+    'GET /groups',
   ]);
 
-  return async function authenticateRequest(req, res, next) {
+  return async function identifyRequester(req, res, next) {
     if (publicRoutes.has(`${req.method} ${req.path}`)) return next();
 
-    const token = bearerTokenFromHeader(req.headers.authorization);
-    if (!token) return res.status(401).json({ message: 'Authentication is required.' });
+    const userId = requesterIdFromHeader(req.headers['x-user-id']);
+    if (userId === null) return res.status(401).json({ message: 'A valid x-user-id is required.' });
 
     try {
-      const userId = verifyAuthToken(token, secret);
       const user = await getDatabase().collection('users').findOne({ id: userId });
-      if (!user) return res.status(401).json({ message: 'Authentication is invalid or expired.' });
+      if (!user) return res.status(401).json({ message: 'The requested user does not exist.' });
       if (user.banned) return res.status(403).json({ message: 'This account is banned.' });
-      const { password, ...safeUser } = user;
-      req.authUser = safeUser;
+      const { password, ...requester } = user;
+      req.requester = requester;
       return next();
     } catch {
-      return res.status(401).json({ message: 'Authentication is invalid or expired.' });
+      return res.status(500).json({ message: 'Unable to identify the requested user.' });
     }
   };
 }
 
-module.exports = { assertJwtSecret, createAuthToken, verifyAuthToken, createAuthenticateRequest };
+module.exports = { createIdentifyRequester };

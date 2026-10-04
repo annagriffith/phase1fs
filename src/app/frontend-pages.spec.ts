@@ -17,12 +17,12 @@ import { createApiMock, configurePage, setRouteParams } from './test-helpers';
 describe('LoginPage', () => {
   let fixture: ComponentFixture<LoginPage>;
   let api: Record<string, ReturnType<typeof vi.fn>>;
-  let session: { setSession: ReturnType<typeof vi.fn> };
+  let session: { setCurrentUser: ReturnType<typeof vi.fn> };
   let router: Router;
 
   beforeEach(async () => {
     api = createApiMock({
-      login: vi.fn(() => of({ user: { id: 4, email: 'member@example.com' }, token: 'signed-token' })),
+      login: vi.fn(() => of({ user: { id: 4, email: 'member@example.com' } })),
     }) as Record<string, ReturnType<typeof vi.fn>>;
     const dependencies = await configurePage(LoginPage, api);
     session = dependencies.session;
@@ -61,7 +61,7 @@ describe('LoginPage', () => {
     element.querySelector('#password')?.dispatchEvent(new Event('input'));
     element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     expect(api['login']).toHaveBeenCalledWith('member@example.com', 'correct-password');
-    expect(session.setSession).toHaveBeenCalledWith({ id: 4, email: 'member@example.com' }, 'signed-token');
+    expect(session.setCurrentUser).toHaveBeenCalledWith({ id: 4, email: 'member@example.com' });
     expect(router.navigate).toHaveBeenCalledWith(['/dashboard']);
   });
 });

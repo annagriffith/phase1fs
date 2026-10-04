@@ -4,7 +4,6 @@ import { User } from '../models/user';
 @Injectable({ providedIn: 'root' })
 export class SessionService {
   private readonly key = 'currentUser';
-  private readonly tokenKey = 'authToken';
 
   getCurrentUser(): Omit<User, 'password'> | null {
     const value = localStorage.getItem(this.key);
@@ -22,17 +21,7 @@ export class SessionService {
     localStorage.setItem(this.key, JSON.stringify(user));
   }
 
-  getToken(): string | null {
-    return localStorage.getItem(this.tokenKey);
-  }
-
-  setSession(user: Omit<User, 'password'>, token: string): void {
-    this.setCurrentUser(user);
-    localStorage.setItem(this.tokenKey, token);
-  }
-
   clear(): void {
     localStorage.removeItem(this.key);
-    localStorage.removeItem(this.tokenKey);
   }
 }

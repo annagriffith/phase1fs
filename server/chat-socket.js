@@ -1,5 +1,4 @@
 const { Server } = require('socket.io');
-const { verifyAuthToken } = require('./auth');
 
 const MAX_MESSAGE_LENGTH = 1000;
 const HISTORY_LIMIT = 100;
@@ -30,7 +29,7 @@ async function runSocketHandler(socket, callback, handler) {
   }
 }
 
-function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups, loadChannels, secret }) {
+function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups, loadChannels }) {
   const io = new Server(httpServer, {
     cors: {
       origin: true,
@@ -41,15 +40,14 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
 
   io.use(async (socket, next) => {
     try {
-      const token = socket.handshake.auth?.token;
-      if (typeof token !== 'string') throw new Error('Missing token.');
-      const userId = verifyAuthToken(token, secret);
+      const userId = toId(socket.handshake.auth?.userId);
+      if (!Number.isSafeInteger(userId) || userId < 1) throw new Error('Missing user ID.');
       const user = await getDatabase().collection('users').findOne({ id: userId });
-      if (!user || user.banned) throw new Error('Invalid user.');
+      if (!user || user.banned) throw new Error('Invalid user ID.');
       socket.userId = user.id;
       next();
     } catch {
-      next(new Error('Authentication required for chat.'));
+      next(new Error('A valid user ID is required for chat.'));
     }
   });
 

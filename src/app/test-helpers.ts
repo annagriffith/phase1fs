@@ -36,8 +36,7 @@ export function createSocketMock() {
 export async function configurePage<T>(component: Type<T>, api: Record<string, unknown>) {
   const session = {
     getCurrentUser: vi.fn(() => null),
-    getToken: vi.fn(() => null),
-    setSession: vi.fn(),
+    setCurrentUser: vi.fn(),
     clear: vi.fn(),
   };
   const socket = createSocketMock();

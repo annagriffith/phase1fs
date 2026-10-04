@@ -9,7 +9,7 @@ export const rootGuard: CanActivateFn = () => {
   const router = inject(Router);
   const session = inject(SessionService);
   const user = session.getCurrentUser();
-  if (!user || !session.getToken()) {
+  if (!user) {
     session.clear();
     return router.parseUrl('/login');
   }
@@ -28,7 +28,7 @@ export const authGuard: CanActivateFn = () => {
   const router = inject(Router);
   const session = inject(SessionService);
   const user = session.getCurrentUser();
-  if (!user || !session.getToken()) {
+  if (!user) {
     session.clear();
     return router.parseUrl('/login');
   }

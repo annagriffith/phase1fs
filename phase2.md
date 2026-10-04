@@ -124,21 +124,21 @@ The Angular application uses standalone components and route configuration in `s
 | SuperAdminPage | `src/app/pages/super-admin/super-admin.page.ts` | Users, reports, deletion workflows, audit log |
 | ChatRoomPage | `src/app/pages/chat-room/chat-room.page.ts` | Real-time text/image history, composer, presence notifications |
 | AuthenticatedShellComponent | `src/app/authenticated-shell.component.ts` | Shared authenticated navigation and role-aware links |
-| ApiService | `src/app/services/api.service.ts` | HTTP API methods; requests receive bearer auth through the shared interceptor |
-| SessionService | `src/app/services/session.service.ts` | Password-free `currentUser` and JWT token localStorage session handling |
-| Auth interceptor | `src/app/services/auth.interceptor.ts` | Adds `Authorization: Bearer <token>` to API calls |
-| SocketService | `src/app/services/socket.service.ts` | JWT-authenticated socket connection, room actions, observables, listener cleanup |
+| ApiService | `src/app/services/api.service.ts` | HTTP API methods; requester calls send the current numeric user ID in `x-user-id` |
+| SessionService | `src/app/services/session.service.ts` | Stores the password-free `currentUser` record in localStorage |
+| Session error interceptor | `src/app/services/session-error.interceptor.ts` | Clears stale local user state and routes to Login after protected API `401` responses |
+| SocketService | `src/app/services/socket.service.ts` | Sends the current numeric user ID in the Socket.IO handshake; manages room actions, observables, and listener cleanup |
 | authGuard | `src/app/auth.guard.ts` | Requires a local current user |
 | roleGuard | `src/app/auth.guard.ts` | Checks required route roles |
 | groupAdminGuard | `src/app/auth.guard.ts` | Checks group-specific `adminIds` through the API |
 
-Signals are used for page state such as messages, groups, errors, loading, and pending counts. `computed` is used for derived dashboard/group state. The chat page uses `Subscription` cleanup in `ngOnDestroy` and disconnects its socket when leaving.
+Signals hold page state such as messages, groups, errors, loading, and pending counts. Derived dashboard, group, request, and audit values are calculated by methods that read those Signals; this project does not currently use Angular `computed()`. The chat page uses `Subscription` cleanup in `ngOnDestroy` and disconnects its socket when leaving.
 
 ### Routes
 
 | Route | Component | Guards |
 | --- | --- | --- |
-| `/` | Login or Dashboard | `rootGuard` validates an existing token-backed session; unauthenticated visitors go to Login |
+| `/` | Login or Dashboard | `rootGuard` checks stored user state with the profile endpoint; visitors without a stored user go to Login |
 | `/login` | LoginPage | None |
 | `/register` | RegisterPage | None |
 | `/dashboard` | DashboardPage | `authGuard` |
@@ -261,7 +261,7 @@ Representative image document:
 
 ## 9. REST API
 
-Protected requests use `Authorization: Bearer <token>`. The signed token contains the numeric user ID as its subject. Express verifies its signature and expiry, then loads the current account from MongoDB for every request. Client-provided `x-user-id`, `requesterId`, or role values are not authentication and do not establish identity. Password hashes are omitted from user responses.
+Protected requests send the numeric requester ID in the `x-user-id` header, following the Phase 1 requester-ID pattern. Express loads that ID's current account from MongoDB, then performs role, group-admin, membership, ban, and profile-owner checks using database values; client-supplied role strings are not used for authorization. Password hashes are omitted from user responses. Important limitation: this ID-only scheme is not cryptographic authentication; a client can change the ID and impersonate another existing account. It is retained here as the requested simple Phase 1-style approach, not described as secure identity proof.
 
 ### Endpoint inventory
 
@@ -272,8 +272,8 @@ Protected requests use `Authorization: Bearer <token>`. The signed token contain
 | POST | `/api/register` | Public | Register a regular user |
 | GET | `/api/users/:userId/profile` | Same user | Read private profile |
 | PUT | `/api/users/:userId/profile` | Same user | Update private profile |
-| GET | `/api/groups` | Bearer token | List groups |
-| POST | `/api/groups` | Bearer token; returns 405 | Direct group creation is disabled |
+| GET | `/api/groups` | Public | List groups |
+| POST | `/api/groups` | Existing requester ID; returns 405 | Direct group creation is disabled |
 | DELETE | `/api/groups/:groupId/members/:userId` | Group Admin | Remove group member |
 | GET | `/api/groups/my/:userId` | Same user | List user's groups |
 | GET | `/api/groups/:groupId` | Member, Group Admin, or Super Admin | Group details |
@@ -290,7 +290,7 @@ Protected requests use `Authorization: Bearer <token>`. The signed token contain
 | POST | `/api/groups/:groupId/admins/:userId/promote` | Group Admin | Promote member |
 | POST | `/api/groups/:groupId/admins/:userId/demote` | Group Admin | Demote admin, unless final admin |
 | GET | `/api/groups/:groupId/channels` | Group member | List group channels |
-| GET | `/api/groups/:groupId/channels/:channelId` | Channel member | Channel details and users |
+| GET | `/api/groups/:groupId/channels/:channelId` | Non-banned group member | Channel details and channel users |
 | POST | `/api/groups/:groupId/channel-requests` | Group member | Propose a channel |
 | GET | `/api/groups/:groupId/channel-requests` | Group Admin | List channel proposals |
 | POST | `/api/groups/:groupId/channel-requests/:requestId/approve` | Group Admin | Approve channel proposal |
@@ -329,12 +329,55 @@ Protected requests use `Authorization: Bearer <token>`. The signed token contain
 
 JSON mutation bodies use the fields shown by the route purpose. Group requests use `proposedName`, `description`, `minimumAge`, `themeColor`, and optional `message`. Channel mutations use `name` and `description`. Moderation/rejection requests use `reason` or `rejectionReason` as appropriate. Chat image uploads use multipart fields `image`, `groupId`, `channelId`, and optional `caption`; profile image uploads use multipart field `image`.
 
-The inventory above lists every current API route with its general purpose and authorization. It is a high-level inventory rather than a complete per-route contract: rows do not separately enumerate all path/query parameters, exact JSON schemas, success response shapes, and route-specific error responses. These general conventions are not a substitute for those missing route-by-route details. `POST /api/groups` returns `405 Method Not Allowed`.
+The table below records the important request/response details for account, group, channel, and image workflows. The endpoint inventory above remains the route list for the remaining request/review and administration operations.
+
+| Method and route | Authentication | Important request fields | Success response | Important validation/errors |
+| --- | --- | --- | --- | --- |
+| `POST /api/login` | Public | JSON `{ email, password }` | `200` with `{ user }`; password is omitted | `400` invalid email/empty password; `401` invalid credentials or banned account |
+| `POST /api/register` | Public | JSON `{ firstName, lastName, email, dateOfBirth, password }`; role is not client-selectable | `201` with password-free user | `400` invalid fields, age/date, password length, or requested admin role; `409` registered/blocked email |
+| `GET /api/users/:userId/profile` | `x-user-id` header; header ID must match path ID | `userId` path parameter | `200` password-free user | `401` missing/unknown requester ID; `403` different ID; `404` missing user |
+| `PUT /api/users/:userId/profile` | `x-user-id` header; header ID must match path ID | Optional JSON `firstName`, `lastName`, `dateOfBirth`, `password` | `200` updated password-free user | `400` invalid fields/password; `401` missing/unknown ID; `403` different ID; `404` missing user |
+| `GET /api/groups` | Public | None | `200` array of groups | — |
+| `POST /api/groups` | Existing requester ID in `x-user-id` | None | `405` direct group creation is disabled | Missing/unknown requester ID returns `401`; group creation must use an approved request |
+| `GET /api/groups/:groupId` | Group member, that group's admin, or Super Admin | `groupId` path parameter | `200` group with channels and `isGroupAdmin`; members are included for members/managers and banned users for managers | `400` invalid ID; `401` missing requester; `403` no access; `404` missing group |
+| `POST /api/groups/:groupId/join-request` | Existing requester ID in `x-user-id` | `groupId` path parameter; no user ID in body | `201` pending request | `401` missing/unknown requester ID; `403` banned/under minimum age (under-age attempt is recorded as rejected); `404` missing group; `409` already a member or pending request |
+| `GET /api/requests/user/:userId` | `x-user-id` header; header ID must match path ID | `userId` path parameter | `200` request array ordered newest first | `400` invalid ID; `401` missing/unknown requester ID; `403` different ID |
+| `POST /api/groups/:groupId/join-requests/:requestId/approve` | Group Admin of that group | `groupId` and `requestId` path parameters; no body | `200` `{ message }`; adds eligible requester to membership | `401` missing requester; `403` not group admin, banned, or now under age; `404` missing pending request |
+| `POST /api/groups/:groupId/join-requests/:requestId/reject` | Group Admin of that group | JSON `{ rejectionReason }` (1-500 characters) | `200` `{ message }`; request records reviewer and reason | `400` invalid reason; `401` missing requester; `403` not group admin; `404` missing pending request |
+| `POST /api/requests/group` | Existing requester ID in `x-user-id` | JSON `{ proposedName, description, minimumAge, themeColor, message? }` | `201` pending group request | `400` invalid/missing fields; `401` missing/unknown requester ID; `409` similar pending request |
+| `POST /api/admin/group-requests/:requestId/approve` | Super Admin | `requestId` path parameter; no requester ID in body | `200` `{ message, group }`; requester becomes initial member/admin | `400` invalid ID or requesting user missing; `401` missing requester; `403` not Super Admin; `404` missing request; `409` non-pending request or duplicate group name |
+| `PUT /api/groups/:groupId` | Group Admin of that group | Optional JSON `name`, `description`, `themeColor`, `minimumAge` | `200` `{ message, group, removedMemberIds }` | `400` invalid values or age change removing all admins; `401` missing authenticated requester; `403` not that group's admin; `404` missing group |
+| `POST /api/groups/:groupId/admins/:userId/promote` | Group Admin of that group | `groupId`, `userId` path parameters; no body | `200` `{ message }` | `400` invalid IDs or target not a group member; `403` not group admin; `404` missing group; `409` target already admin |
+| `POST /api/groups/:groupId/admins/:userId/demote` | Group Admin of that group | `groupId`, `userId` path parameters; no body | `200` `{ message }` | `400` invalid IDs or target is final admin; `403` not group admin; `404` missing group or target admin |
+| `DELETE /api/groups/:groupId/members/:userId` | Group Admin of that group | `groupId`, `userId` path parameters; no body | `200` updated group; target is removed from group/channels and active channel rooms | `400` final group admin; `401` missing requester; `403` not group admin; `404` missing group/member |
+| `POST /api/groups/:groupId/channel-requests` | Group member | JSON `{ name, description }` | `201` pending channel request | `400` invalid IDs/name/description; `401` missing requester; `403` not group member; `404` missing group; `409` duplicate channel/pending request |
+| `POST /api/groups/:groupId/channel-requests/:requestId/approve` | Group Admin of that group | Path parameters; no body | `200` created channel | `401` missing requester; `403` not group admin or approving own request; `404` missing pending request |
+| `POST /api/groups/:groupId/channel-requests/:requestId/reject` | Group Admin of that group | JSON `{ rejectionReason }` (1-500 characters) | `200` `{ message }` | `400` invalid reason; `401` missing requester; `403` not group admin; `404` missing pending request |
+| `POST /api/groups/:groupId/channels` | Group Admin of that group | JSON `{ name, description }` | `201` created channel | `400` invalid fields/group ID; `403` not that group's admin; `404` missing group; `409` duplicate channel name |
+| `PUT /api/groups/:groupId/channels/:channelId` | Group Admin of that group | Optional JSON `name`, `description` | `200` updated channel | `400` invalid IDs/name/description; `401` missing requester; `403` not group admin; `404` missing channel; `409` duplicate name |
+| `DELETE /api/groups/:groupId/channels/:channelId` | Group Admin of that group | Path parameters; no body | `200` `{ message }`; active channel members are removed from the room | `401` missing requester; `403` not group admin; `404` missing channel |
+| `POST /api/groups/:groupId/channels/:channelId/members/:userId` | Group Admin of that group | Path parameters; no body | `200` updated channel | `400` target is not a group member; `401` missing requester; `403` not group admin; `404` missing user/channel; `409` already assigned |
+| `DELETE /api/groups/:groupId/channels/:channelId/members/:userId` | Group Admin of that group | Path parameters; no body | `200` updated channel; removed user's active socket leaves the channel room | `401` missing requester; `403` not group admin; `404` missing channel/member |
+| `POST /api/groups/:groupId/ban-requests` | Group member | JSON `{ targetUserId, reason }` (reason 1-500 characters) | `201` pending ban request | `400` self/admin/nonmember target or invalid reason; `401` missing requester; `403` requester not group member; `404` missing group/target; `409` duplicate pending request |
+| `POST /api/groups/:groupId/ban-requests/:requestId/approve` | Group Admin of that group, not the reporter | Path parameters; no body | `200` `{ message }`; target is banned from group and removed from active channel rooms | `400` target is an admin; `403` not admin or self-approval; `404` missing pending request |
+| `POST /api/groups/:groupId/reports` | Group member | JSON `{ targetUserId, reason }` (reason 1-500 characters) | `201` pending group report | `400` self/admin/nonmember target or invalid reason; `401` missing requester; `403` requester not group member; `404` missing group/target; `409` duplicate pending report |
+| `POST /api/groups/:groupId/reports/:requestId/approve` | Group Admin of that group | Path parameters; no body | `200` `{ message }`; report status becomes approved | `401` missing requester; `403` not group admin; `404` missing pending report |
+| `POST /api/groups/:groupId/reports/:requestId/reject` | Group Admin of that group | JSON `{ rejectionReason }` | `200` `{ message }`; report status becomes rejected | `400` missing reason; `401` missing requester; `403` not group admin; `404` missing pending report |
+| `GET /api/admin/user-reports` | Super Admin | None | `200` array of pending user reports whose scope is not `groupModeration` | `401` missing requester; `403` not Super Admin. Current server creates group-moderation reports only; there is no current route that creates this system-scope report type |
+| `POST /api/admin/user-reports/:requestId/review` | Super Admin | `requestId` path parameter; no body | `200` `{ message }`; record status becomes `reviewed` | `401` missing requester; `403` not Super Admin; `404` missing pending non-group report |
+| `POST /api/groups/:groupId/delete-user-requests` | Group Admin of that group | JSON `{ targetUserId, reason }` (reason 1-500 characters) | `201` pending account-deletion request | `400` self/Super Admin/sole-admin target or invalid reason; `401` missing requester; `403` not group admin; `404` missing target; `409` duplicate pending request |
+| `POST /api/admin/delete-user-requests/:requestId/approve` | Super Admin | `requestId` path parameter; no body | `200` `{ message }`; permanently removes account and blocks its email | `401` missing requester; `403` not Super Admin; `400` Super Admin or sole-admin account; `404` missing pending request/target |
+| `POST /api/groups/:groupId/delete-requests` | Group Admin of that group | Optional JSON `{ message }` | `201` pending group-deletion request | `401` missing requester; `403` not group admin; `404` missing group; `409` duplicate pending request |
+| `POST /api/admin/delete-group-requests/:requestId/approve` | Super Admin | `requestId` path parameter; no body | `200` `{ message }`; deletes group and its channels | `401` missing requester; `403` not Super Admin; `404` missing pending request/group |
+| `POST /api/chat/images` | Existing requester ID in `x-user-id`; user must belong to group/channel and not be banned | Multipart `image`, `groupId`, `channelId`, optional `caption` | `201` image message document; broadcast as `chat-message` to the channel room | `400` invalid IDs/caption/image bytes/type; `401` missing/unknown ID; `403` not authorized; `413` over 5 MB |
+| `POST /api/users/:userId/profile-image` | `x-user-id` header; header ID must match path ID | Multipart `image` | `201` `{ profileImageUrl }` | `400` missing/unsupported image; `401` missing/unknown ID; `403` different ID; `404` missing user; `413` over 5 MB |
+
+For other routes, use the endpoint inventory and route handler in `server/server.js` for exact field and response details. `POST /api/groups` returns `405 Method Not Allowed` after authentication middleware runs.
 
 Normal success responses are `200`; creation responses are commonly `201`. Common errors are:
 
 - `400`: invalid IDs, blank/oversized fields, invalid age, invalid color, unsupported image, or malformed request.
-- `401`: bearer authentication is missing, invalid, expired, or refers to a deleted account.
+- `401`: requester ID header is missing, invalid, or refers to an unknown user.
 - `403`: the authenticated account is banned or lacks the required role, membership, or permission.
 - `404`: group, channel, user, request, or endpoint is missing.
 - `409`: duplicate email, duplicate pending request, or already-reviewed request.
@@ -349,21 +392,25 @@ Socket.IO is attached to the same HTTP server as Express. The room format is `ch
 
 | Event | Direction | Payload | Purpose |
 | --- | --- | --- | --- |
-| `connect` | Server -> Client (Socket.IO lifecycle) | None | Socket.IO connection established after server handshake authentication |
-| `connect_error` | Server -> Client (Socket.IO lifecycle) | Error | Connection/authentication failure |
+| `connect` | Server -> Client (Socket.IO lifecycle) | None | Socket.IO connection established after the handshake user ID is found in MongoDB |
+| `connect_error` | Server -> Client (Socket.IO lifecycle) | Error | Connection rejected when the handshake user ID is missing, unknown, or banned |
 | `join-channel` | Client -> Server | `{ groupId, channelId }` plus acknowledgement | Authorize and join a channel room; return history |
-| `channel-history` | Server -> Client | Array of message documents | Latest 100 messages in chronological order |
-| `user-joined` | Server -> Room | `{ userId, userName, groupId, channelId }` | Notify existing room members |
-| `typing` | Client -> Server | `{ isTyping }` plus optional acknowledgement | Update the authenticated sender's typing status in the active channel |
-| `user-typing` | Server -> Room | `{ userId, userName, groupId, channelId, isTyping }` | Show or clear another channel member's typing indicator |
-| `send-message` | Client -> Server | `{ type: "text", content }` plus acknowledgement | Validate, persist, and broadcast text |
+| `channel-history` | Server -> joining socket | Array of message documents | Latest 100 messages, returned in chronological order |
+| `user-joined` | Server -> other room members | `{ userId, userName, groupId, channelId }` | Notify existing room members; emitted after authorization and join |
+| `typing` | Client -> Server | `{ isTyping: boolean }` plus optional acknowledgement | Update the looked-up socket user's typing status in its active channel |
+| `user-typing` | Server -> other room members | `{ userId, userName, groupId, channelId, isTyping }` | Show typing state; `false` clears it on leave/disconnect/revocation |
+| `send-message` | Client -> Server | `{ type?: "text", content }` plus optional acknowledgement | Accept text only, validate it, persist it, and broadcast it |
 | `chat-message` | Server -> Room | Text or image message document | Deliver a completed message to room members |
-| `leave-channel` | Client -> Server | Optional acknowledgement | Leave active room and notify others |
-| `user-left` | Server -> Room | `{ userId, userName, groupId, channelId }` | Notify room members of leave/disconnect |
+| `leave-channel` | Client -> Server | Optional acknowledgement | Leave active room; acknowledge `{ ok: true }` and notify remaining members |
+| `user-left` | Server -> remaining room members | `{ userId, userName, groupId, channelId }` | Notify on explicit leave, disconnect, or access revocation |
 | `socket-error` | Server -> Client | `{ code, message }` | User-friendly socket error |
 | `disconnect` | Socket lifecycle | None | Server handles leave notification |
 
-The client sends its signed JWT in `socket.handshake.auth.token`. Socket.IO verifies the token signature and loads the current account from MongoDB before accepting the connection. Channel membership is then checked before joining. Sender identity is derived from the authenticated socket, not message payload fields. Text messages are validated and stored before `chat-message` is emitted. Image messages are uploaded through authenticated REST, stored, and emitted through the same `chat-message` room event. Users in unrelated rooms do not receive the event.
+The client supplies its numeric user ID as `socket.handshake.auth.userId`. The server looks up that ID in MongoDB before accepting the connection and stores the looked-up ID on the socket. Channel membership and bans are checked before joining, and message sender fields come from the looked-up database user rather than message payload fields. A successful join acknowledges `{ ok: true, groupId, channelId }`; a rejected join acknowledges `{ ok: false, error }` and emits `socket-error`. Text messages are validated and stored before `chat-message` is emitted. Image messages are uploaded through REST, stored, and emitted through the same `chat-message` room event. Users in unrelated rooms do not receive the event.
+
+This ID-based handshake is not cryptographic authentication: a client can supply another existing user's ID. The server still checks the identified database user's current role, ban state, group membership, and channel membership, but this does not prove that the client owns that account.
+
+After a membership removal, the server removes every matching identified socket from that room without disconnecting it, clears each active-channel state, then emits one `user-typing` event with `isTyping: false` and one `user-left` event to the remaining room members. Normal explicit leave and disconnect use the per-socket leave behavior.
 
 ## 11. Image Support
 
@@ -393,17 +440,15 @@ Express remains authoritative. It trims and bounds text, validates email, age, c
 
 ## 13. Authentication and Authorization
 
-Login finds the normalized email in MongoDB and uses `bcryptjs.compare` against the stored hash. Successful login returns `{ user, token }`; the token is an HS256 JWT with the user ID subject, an issuer, and an eight-hour expiration. `SessionService` stores the password-free user and token in localStorage. Registration and profile password changes hash through the same bcrypt helper.
+Login finds the normalized email in MongoDB and uses `bcryptjs.compare` against the stored password hash. Successful login returns `{ user }` with the password omitted. Registration and profile password changes hash passwords through the same bcrypt helper. `SessionService` stores only the password-free user record in localStorage; logout removes it and disconnects the chat socket.
 
-`JWT_SECRET` must be configured as an environment variable with at least 32 characters. The server fails startup clearly if it is missing or too short. `.env.example` contains only a placeholder; set a private random value in ignored `.env` for local development. Do not use the example value as a production secret.
+For protected REST requests, `ApiService` sends the current numeric user ID in the `x-user-id` header. Express middleware loads that user from MongoDB, rejects missing or unknown IDs, rejects globally banned accounts, and attaches the database record to the request. Route handlers then check current server-side role, group admin lists, membership, bans, and profile ownership; browser-supplied role strings do not grant permissions. `GET /api/groups`, health, login, and registration are public.
 
-Reusable Express middleware verifies bearer tokens, obtains the subject, reloads that account from MongoDB, and attaches the verified user to the request. Only health, login, and registration are public. Every other `/api` route requires a valid token. Existing authorization remains separate: Super Admin operations check the database user's role, Group Admin operations check the current group's `adminIds`, and profile routes enforce that the authenticated user matches the target ID. Angular guards improve navigation UX only; backend checks are authoritative. Logout removes the user and token and disconnects the active chat socket.
+Angular guards use the locally stored user for navigation and role-aware presentation; the auth guard also requests the user's profile so missing users are cleared from local state. The backend remains responsible for operation-level role and membership checks. A `401` from a protected API clears local user state, disconnects chat, and routes to Login.
 
-Socket.IO uses the same JWT secret and token verification rules. Socket identity is loaded from MongoDB at connection time, and sender fields are generated from that authenticated account. Passwords are stored with bcryptjs using 12 rounds, not plaintext or a general-purpose fast hash.
+REST and Socket.IO identify the requester by a client-supplied numeric user ID that the server looks up in MongoDB. This follows the Phase 1 `x-user-id` pattern and keeps the existing routes and numeric IDs, but it is not secure authentication: a modified client can claim another existing account's ID. The server validates the referenced user's actual current role and membership, but cannot prove that the client owns that account. This is a documented limitation of the simplified ID-based approach.
 
-Existing Phase 2 databases may still have plaintext password values. Before using the new login flow against an existing development database, set `MONGODB_DB` to the intended database and run `npm run migrate:passwords`. The script hashes only values that do not already match bcrypt format, prints counts only, and is safe to rerun. It refuses database names that look like test databases unless `--allow-test-database` is explicitly supplied. This change has not run the migration against the normal development database.
-
-The combined `npm start` development launcher creates a private, random JWT secret for that API process when `.env` does not define one; this development-only secret is not persisted and sessions end when the API restarts. For a stable local session secret, add a random `JWT_SECRET` to ignored `.env`. Running `npm run start:api` directly requires that value to be configured.
+Passwords remain bcrypt hashes using 12 rounds, not plaintext. Existing Phase 2 databases may still have plaintext password values. Before using login against such a database, set `MONGODB_DB` to the intended database and run `npm run migrate:passwords`. The script hashes values not already in bcrypt format, prints counts only, and is safe to rerun. It refuses test-looking database names unless `--allow-test-database` is explicitly supplied.
 
 ## 14. Real-Time Chat Workflow
 
@@ -428,12 +473,12 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Session service | `src/app/services/session.service.spec.ts` | Session storage and malformed-session cleanup |
 | Guards | `src/app/auth.guard.spec.ts` | Authentication and role redirects |
 | Angular component behavior | `src/app/frontend-pages.spec.ts` | TestBed DOM rendering/interactions for login, dashboard roles, profile, groups, requests, group administration, Super Admin, and chat |
-| Auth interceptor | `src/app/services/auth.interceptor.spec.ts` | Bearer token on local API ports 3000/3100 and exclusion of unrelated hosts |
+| Session error interceptor | `src/app/services/session-error.interceptor.spec.ts` | Clears stale current-user state and disconnects chat after protected API `401` responses |
 | Registration behavior | `src/app/pages/register/register.page.spec.ts` | Required controls, validation, registration success/navigation, and duplicate-account errors |
 | Password migration | `test/password-migration.test.js` | Mocha/Chai: legacy hashing, preservation of existing hashes, count-only output, rerun safety |
-| Backend REST/MongoDB | `test/backend.test.js` | 20 Mocha/Chai integration cases: registration/password hashes, JWT authorization, profile isolation and persisted updates, Groups GET/405, group-admin scope, membership approval/rejection state, channel CRUD/member access, already-connected socket revocation after channel removal, Super Admin group approval, age/bans, requests/audit, uploads, and Socket.IO persistence/isolation |
+| Backend REST/MongoDB | `test/backend.test.js` | 20 Mocha/Chai integration cases: registration/password hashes, requester-ID lookup and database role checks, profile isolation and persisted updates, Groups GET/405, group-admin scope, membership approval/rejection state, channel CRUD/member access, already-connected socket revocation after channel removal, Super Admin group approval, age/bans, requests/audit, uploads, and Socket.IO persistence/isolation |
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
-| Socket.IO | `test/backend.test.js` | JWT socket auth, missing/tampered token rejection, authenticated sender identity, room join, delivery, isolation, persistence, presence |
+| Socket.IO | `test/backend.test.js` | Missing/unknown handshake user-ID rejection, existing-user lookup, server-derived sender fields, room join, delivery, isolation, persistence, presence, and multi-socket revocation |
 | Cypress E2E | `cypress/e2e/workflows.cy.js` | 5 real-browser workflows: registration/auth/logout/route protection, profile/image decoding, group membership, channel creation, moderation, role authorization, mobile layout |
 
 Commands actually configured in `package.json`:
@@ -449,7 +494,7 @@ npm run test:all
 npm run build
 ```
 
-Backend and Cypress suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. They use API port 3100; Cypress uses frontend port 4201. The aggregate command runs suites sequentially and the runner verifies isolated ports are free before seeding. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. The latest validated counts are frontend 39, backend 20, migration 1, and Cypress 5; `npm run build` passed with configured size-budget warnings. Run `npm run test:all` when ports 3100 and 4201 are free.
+Backend and Cypress suites use `betterchat_test`, seed deterministic records with bcrypt hashes, and drop only that test database during teardown. They use API port 3100; Cypress uses frontend port 4201. The aggregate command runs suites sequentially and the runner verifies isolated ports are free before seeding. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. The latest completed run passed frontend 38, backend 20, migration 1, and Cypress 5 tests.
 
 ## 16. Installation and Running
 
@@ -500,7 +545,7 @@ The backend normally uses `http://localhost:3000`; Angular normally uses `http:/
 
 ## 17. Current Initialization
 
-The application starts with the existing MongoDB data configured by `MONGODB_DB`. Opening `/` follows the normal session flow: a valid JWT session is sent to the Dashboard, while a missing or invalid session is sent to Login. Super Admin accounts are existing database records; the application does not create administrator accounts automatically during startup.
+The application starts with the existing MongoDB data configured by `MONGODB_DB`. Opening `/` checks the locally stored current user with the profile endpoint; a missing or unknown user is sent to Login. Super Admin accounts are existing database records; the application does not create administrator accounts automatically during startup.
 
 ## 18. Phase 2 Functional Requirements
 
@@ -580,11 +625,11 @@ Mobile viewport captures (390 x 844) also verify no document-level horizontal ov
 - MongoDB indexes support unique IDs, email uniqueness, request lookups, audit ordering, channel lookup, and message history.
 - Internal failures are logged on the server and replaced with safe browser messages.
 - Socket.IO users cannot join arbitrary rooms without membership and ban checks.
-- JWT authentication is suitable for this assignment; it is not presented as a complete enterprise identity platform.
+- The Phase 1-style numeric requester-ID header and Socket.IO handshake ID are client-supplied and spoofable; they do not prove account ownership. Server role and membership checks use the referenced MongoDB user record.
 
 ## 22. Known Limitations
 
-- The session token and password-free user record are stored in browser localStorage; XSS protection remains important because scripts running in the origin could access them.
+- The password-free current-user record is stored in browser localStorage for guards and UI state; localStorage contents can be changed by the browser user and do not prove identity.
 - The in-memory Mongo store snapshot serializes collection writes; it is suitable for this assignment but is not a full transaction/repository layer.
 - Chat history loads the latest 100 messages; pagination is not implemented.
 - Uploaded files use local server disk storage, so a multi-server deployment would need shared/object storage.

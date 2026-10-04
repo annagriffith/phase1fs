@@ -16,7 +16,6 @@ const databaseName = 'betterchat_test';
 let mongoClient;
 let database;
 let serverProcess;
-const authTokens = new Map();
 
 const users = [
   { id: 1, email: 'test-super@example.com', password: 'password123', firstName: 'Test', lastName: 'Super', age: 40, role: 'superAdmin', banned: false },
@@ -72,12 +71,12 @@ function jsonBody(value) {
 }
 
 function withUser(userId, options = {}) {
-  return { ...options, headers: { ...(options.headers || {}), authorization: `Bearer ${authTokens.get(userId)}` } };
+  return { ...options, headers: { ...(options.headers || {}), 'x-user-id': String(userId) } };
 }
 
-function connectSocket(userId, token = authTokens.get(userId)) {
+function connectSocket(userId) {
   return new Promise((resolve, reject) => {
-    const socket = io(baseUrl, { auth: token ? { token } : {}, reconnection: false });
+    const socket = io(baseUrl, { auth: userId === null ? {} : { userId }, reconnection: false });
     socket.once('connect', () => resolve(socket));
     socket.once('connect_error', (error) => {
       socket.disconnect();
@@ -114,19 +113,10 @@ before(async () => {
 
   serverProcess = spawn(process.execPath, [path.join(root, 'server', 'server.js')], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), MONGODB_URI: mongoUri, MONGODB_DB: databaseName, JWT_SECRET: 'backend-test-secret-at-least-32-characters-long' },
+    env: { ...process.env, PORT: String(port), MONGODB_URI: mongoUri, MONGODB_DB: databaseName },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   await waitForOutput(serverProcess, `http://localhost:${port}`);
-  for (const user of users) {
-    const response = await request('/api/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: user.email, password: user.password }),
-    });
-    assert.strictEqual(response.status, 200);
-    authTokens.set(user.id, (await response.json()).token);
-  }
 });
 
 after(async () => {
@@ -155,19 +145,16 @@ it('registers a user and rejects duplicate email', async () => {
   assert.strictEqual((await duplicate.json()).message, 'Email is already registered.');
 });
 
-it('requires verified authentication and rejects forged or tampered identity', async () => {
+it("requires an existing requester ID and checks the requester's database role", async () => {
   const unauthenticated = await request('/api/admin/users');
-  const forgedHeader = await request('/api/admin/users', { headers: { 'x-user-id': '1' } });
+  const unknownUser = await request('/api/admin/users', { headers: { 'x-user-id': '999' } });
   const regularUser = await request('/api/admin/users', withUser(3));
   const superAdmin = await request('/api/admin/users', withUser(1));
-  const token = authTokens.get(1);
-  const tamperedToken = await request('/api/admin/users', { headers: { authorization: `Bearer ${token.slice(0, -1)}x` } });
 
   assert.strictEqual(unauthenticated.status, 401);
-  assert.strictEqual(forgedHeader.status, 401);
+  assert.strictEqual(unknownUser.status, 401);
   assert.strictEqual(regularUser.status, 403);
   assert.strictEqual(superAdmin.status, 200);
-  assert.strictEqual(tamperedToken.status, 401);
 });
 
 it('authenticated users cannot access or update another user profile', async () => {
@@ -181,10 +168,9 @@ it('authenticated users cannot access or update another user profile', async () 
   assert.strictEqual(updateOtherProfile.status, 403);
 });
 
-it('Socket.IO rejects missing and tampered tokens and accepts a valid token', async () => {
-  await nodeAssert.rejects(connectSocket(3, null), /Authentication required for chat/);
-  const token = authTokens.get(3);
-  await nodeAssert.rejects(connectSocket(3, `${token.slice(0, -1)}x`), /Authentication required for chat/);
+it('Socket.IO requires an existing user ID and accepts an existing database user', async () => {
+  await nodeAssert.rejects(connectSocket(null), /A valid user ID is required for chat/);
+  await nodeAssert.rejects(connectSocket(999), /A valid user ID is required for chat/);
   const socket = await connectSocket(3);
   assert.strictEqual(socket.connected, true);
   socket.disconnect();
@@ -248,12 +234,13 @@ it('updates the authenticated profile in MongoDB and hashes a changed password',
   assert.strictEqual(restore.status, 200);
 });
 
-it('lists groups only to authenticated users and keeps direct creation disabled', async () => {
-  const unauthorized = await request('/api/groups');
+it('lists groups publicly and keeps direct creation disabled', async () => {
+  const publicGroups = await request('/api/groups');
   const groupsResponse = await request('/api/groups', withUser(3));
   const createResponse = await request('/api/groups', withUser(3, { method: 'POST', ...jsonBody({ name: 'Direct create' }) }));
 
-  assert.strictEqual(unauthorized.status, 401);
+  assert.strictEqual(publicGroups.status, 200);
+  assert.include((await publicGroups.json()).map((group) => group.id), 10);
   assert.strictEqual(groupsResponse.status, 200);
   const listedGroups = await groupsResponse.json();
   assert.include(listedGroups.map((group) => group.id), 10);

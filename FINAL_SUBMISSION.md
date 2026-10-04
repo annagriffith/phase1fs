@@ -48,8 +48,9 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 | How do avatars appear in chat? | `senderProfileImageUrl`, ChatRoomPage |
 | What validation is client-side? | Angular form/page handlers and file selectors |
 | What validation is server-side? | shared validators, image signature checks, route authorization |
-| What automated tests exist? | Vitest 39, Mocha backend 20, Mocha migration 1, Cypress 5; see `TESTING.md` for files and commands |
-| How is the test database isolated? | `test/backend.test.js`, `test/cypress-runner.js`, and `test/e2e.test.js` seed/drop only `betterchat_test` |
+| What automated tests exist? | Vitest 38, Mocha backend 20, Mocha migration 1, Cypress 5; see `TESTING.md` for files and commands |
+| What is the identity limitation? | REST `x-user-id` and Socket.IO handshake IDs are client-supplied and spoofable; the server checks the referenced MongoDB user's roles/membership but cannot prove account ownership |
+| How is the test database isolated? | `test/backend.test.js` and `test/cypress-runner.js` use `betterchat_test`; `test/password-migration.test.js` uses `betterchat_password_migration_test` |
 | What do Mocha and Chai add? | Mocha provides backend test lifecycle/spec structure; Chai provides readable strict assertions while the integration tests still exercise real Express/MongoDB/Socket.IO |
 | What is the repository structure? | `phase2.md` Repository Structure section |
 | What are the real limitations? | `phase2.md` Known Limitations section |
@@ -72,7 +73,7 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 | `src/app/services/session.service.ts` | session methods | current-user localStorage behavior |
 | `src/app/app.routes.ts` | routes | page-to-guard mapping |
 | `test/backend.test.js` | integration tests | isolated DB, REST, upload, authorization, and Socket.IO coverage |
-| `test/e2e.test.js` | browser workflows | real login, protected route, group, and chat flow |
+| `cypress/e2e/workflows.cy.js` | browser workflows | login, profile/images, group administration, authorization, chat captures, and mobile layout |
 | `phase2.md` | all sections | submitted technical documentation |
 
 ## Final Submission Checklist

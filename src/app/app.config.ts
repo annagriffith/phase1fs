@@ -3,8 +3,8 @@ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/
 import { provideRouter } from '@angular/router';
 
 import { routes } from './app.routes';
-import { authInterceptor } from './services/auth.interceptor';
+import { sessionErrorInterceptor } from './services/session-error.interceptor';
 
 export const appConfig: ApplicationConfig = {
-  providers: [provideBrowserGlobalErrorListeners(), provideHttpClient(withInterceptors([authInterceptor])), provideRouter(routes)],
+  providers: [provideBrowserGlobalErrorListeners(), provideHttpClient(withInterceptors([sessionErrorInterceptor])), provideRouter(routes)],
 };

@@ -283,7 +283,7 @@ export class LoginPage {
 
   ngOnInit(): void {
     const currentUser = this.session.getCurrentUser();
-    if (currentUser && this.session.getToken()) {
+    if (currentUser) {
       this.api.getProfile(currentUser.id).subscribe({
         next: () => void this.router.navigate(['/dashboard']),
         error: () => {
@@ -305,8 +305,8 @@ export class LoginPage {
     }
 
     this.api.login(email, this.password).subscribe({
-      next: ({ user, token }) => {
-        this.session.setSession(user, token);
+      next: ({ user }) => {
+        this.session.setCurrentUser(user);
         void this.router.navigate(['/dashboard']);
       },
       error: (error) => {

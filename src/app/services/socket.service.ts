@@ -73,7 +73,7 @@ export class SocketService {
     this.socket = io(this.socketUrl, {
       autoConnect: false,
       reconnection: true,
-      auth: { token: localStorage.getItem('authToken') },
+      auth: { userId },
     });
     this.connectedUserId = userId;
     this.registerListeners(this.socket);
@@ -131,7 +131,7 @@ export class SocketService {
     socket.on('connect', () => this.connectionSubject.next(true));
     socket.on('disconnect', () => this.connectionSubject.next(false));
     socket.on('connect_error', (error: Error) => {
-      if (error.message === 'Authentication required for chat.') {
+      if (error.message === 'A valid user ID is required for chat.') {
         this.session.clear();
         this.disconnect();
         void this.router.navigateByUrl('/login');
