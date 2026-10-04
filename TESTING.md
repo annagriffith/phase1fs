@@ -3,8 +3,11 @@
 ## Frameworks
 
 - Angular frontend: Angular unit-test builder with Vitest.
-- Backend and Socket.IO: Node.js built-in `node:test` with the official `mongodb` driver and `socket.io-client`.
-- E2E: Playwright through the installed `playwright` package.
+- Backend and Socket.IO: Mocha with Chai assertions, the official `mongodb` driver and `socket.io-client`.
+- E2E user workflows: Cypress, launched by an isolated Node.js harness.
+- Concurrent two-user Socket.IO E2E: Playwright, retained for two simultaneous authenticated browser contexts.
+
+Cypress is the course-aligned browser workflow runner. Playwright is retained only for the actual two-browser scenario: it keeps two independently authenticated users connected while checking immediate message delivery, typing/presence, and room isolation. Replacing that case with a single controlled browser would lose the current concurrent-user verification.
 
 ## Prerequisites
 
@@ -18,6 +21,8 @@
 npm run test:frontend
 npm run test:backend
 npm run test:migration
+npm run test:cypress
+npm run test:playwright
 npm run test:e2e
 npm run test:all
 ```
@@ -28,10 +33,12 @@ npm run test:all
 
 The frontend suite uses Vitest, jsdom, Angular TestBed, and mocked API/socket dependencies. It covers session persistence, auth and role guards, login/register behavior, dashboard role UI, profile validation/update, groups/filtering/join requests, group and request views, admin actions, and chat history/send behavior.
 
-The backend suite starts the real Express/Socket.IO server on port `3100`, seeds deterministic users/groups/channels in `betterchat_test`, and drops that database during setup and teardown. It covers registration and duplicate email conflicts, login, profile validation, profile-image persistence, authorization, minimum-age and ban rules, group requests and audit persistence, image upload validation/temp-file cleanup/metadata/broadcasting, Socket.IO authentication, same-room messaging, room isolation, authenticated sender identity, persistence, and presence events.
+The Mocha backend suite starts the real Express/Socket.IO server on port `3100`, seeds deterministic users/groups/channels in `betterchat_test`, and drops that database during setup and teardown. It covers registration and duplicate email conflicts, login, profile validation, profile-image persistence, authorization, minimum-age and ban rules, group requests and audit persistence, image upload validation/temp-file cleanup/metadata/broadcasting, Socket.IO authentication, same-room messaging, room isolation, authenticated sender identity, persistence, and presence events. Chai provides strict value assertions; Node's `assert.rejects` is retained only to assert expected asynchronous socket rejection.
 
 The migration suite checks safe, idempotent bcrypt migration of legacy password records in a dedicated test database.
 
-The E2E suite starts the real backend against `betterchat_test` on port `3100` and Angular dev server on port `4201`. It uses real browser form entry/clicks, separate browser contexts, actual REST and Socket.IO integration, and UI assertions for registration, login/logout, protected routes, profile editing and decoded images, group membership approval, channel creation, group moderation, two-user chat, live typing, text/image persistence after refresh, and mobile viewport overflow. It writes runtime screenshots under `design/submission-screenshots/`, cleans only upload files referenced by its test database, drops only `betterchat_test`, and terminates only the child processes it spawned.
+The Cypress suite starts the real backend against `betterchat_test` on port `3100` and Angular dev server on port `4201`. It tests registration, login/logout, protected routes, profile editing and decoded images, group membership approval, channel creation, group moderation, Super Admin access, regular-user denial, and mobile layout. The Playwright suite uses two simultaneous browser contexts to verify real-time messages both directions, typing/presence, room access, image delivery, sender avatars, and persisted messages after reload. Playwright creates the documented screenshots under `design/submission-screenshots/`; each harness cleans only image files referenced by its seeded test data, drops only `betterchat_test`, and stops only child processes it started.
 
-No suite drops or clears the normal `betterchat` database. The backend and E2E suites share `betterchat_test` and API port `3100`; do not run those suites concurrently. The E2E frontend port is `4201`, so the normal frontend on `4200` is not used.
+Most recent completed run: Angular 39 passed; Mocha backend 19 passed; migration 1 passed; Cypress 5 passed; Playwright 7 passed; production build passed with configured size-budget warnings. The backend count includes six focused additions for profile persistence/password hashing, authenticated Groups GET and disabled create, own-group admin scope, join approval/rejection persistence and authorization, channel creation/assignment/removal with socket access revocation, and Super Admin group-request approval.
+
+No suite drops or clears the normal `betterchat` database. The backend, Cypress, and Playwright suites share `betterchat_test` and API port `3100`; `npm run test:e2e` runs Cypress then Playwright sequentially. Do not run them concurrently. E2E uses frontend port `4201`, so the normal frontend on `4200` is not used. Both E2E runners verify their required ports are free before seeding or dropping the test database.

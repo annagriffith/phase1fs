@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { after, before, test } = require('node:test');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const { MongoClient } = require('mongodb');
@@ -113,6 +114,14 @@ async function waitForHttp(url, timeout = 30000) {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
+function assertPortFree(port) {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', (error) => reject(new Error(`Playwright E2E port ${port} is unavailable: ${error.message}`)));
+    probe.listen(port, '127.0.0.1', () => probe.close(resolve));
+  });
+}
+
 async function waitForText(page, text, timeout = 20000) {
   await page.getByText(text, { exact: false }).first().waitFor({ state: 'visible', timeout });
 }
@@ -171,6 +180,8 @@ async function registerAndLogin(page, firstName, lastName, email, password, dob)
 }
 
 before(async () => {
+  await assertPortFree(apiPort);
+  await assertPortFree(frontendPort);
   mongoClient = new MongoClient(mongoUri);
   await mongoClient.connect();
   database = mongoClient.db(databaseName);

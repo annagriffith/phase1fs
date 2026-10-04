@@ -42,7 +42,7 @@ Versions below are taken from `package.json`.
 | Angular | `^22.0.0` | Standalone frontend application |
 | TypeScript | `~6.0.2` | Angular source language |
 | Express | `^5.2.1` | REST API and controlled image route |
-| Node.js | Runtime; tested with the local Node installation | Backend runtime and test runner |
+| Node.js | Runtime; tested with the local Node installation | Backend runtime and Cypress isolation harness |
 | MongoDB driver | `^7.6.0` | Official Node.js driver for database access |
 | MongoDB | Local server at `mongodb://localhost:27017` | Persistent application data |
 | Socket.IO | `^4.8.3` | Real-time server rooms and events |
@@ -50,7 +50,9 @@ Versions below are taken from `package.json`.
 | Multer | `^2.4.0` | Multipart image upload parsing |
 | dotenv | `^18.0.3` | Optional `.env` configuration |
 | Vitest | `^4.1.11` | Angular test runner through the Angular unit-test builder |
-| Playwright | `^1.63.0` | End-to-end browser testing |
+| Mocha / Chai | `^11.8.0` / `^4.5.0` | Backend and migration test runner/assertions |
+| Cypress | `^16.1.1` | Browser E2E for sequential user workflows |
+| Playwright | `^1.63.0` | Concurrent-browser E2E for simultaneous two-user chat |
 
 MongoDB access uses the official `mongodb` package. Mongoose is not used.
 
@@ -93,7 +95,9 @@ src/app/models/          User, group, channel, request and audit interfaces
 server/                  Express server and MongoDB-backed runtime modules
 server/data/data.json    Legacy Phase 1 migration source; stored user passwords are bcrypt hashes
 server/uploads/          Runtime-generated image files, ignored by Git
-test/                    Backend integration and Playwright E2E tests
+cypress/                 Cypress sequential browser workflow specs
+test/                    Mocha backend/migration tests and Playwright concurrent-user E2E
+cypress.config.cjs       Cypress browser-run configuration
 TESTING.md               Test framework and command notes
 phase2.md               Phase 2 technical documentation
 ```
@@ -427,11 +431,12 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Angular component behavior | `src/app/frontend-pages.spec.ts` | TestBed DOM rendering/interactions for login, dashboard roles, profile, groups, requests, group administration, Super Admin, and chat |
 | Auth interceptor | `src/app/services/auth.interceptor.spec.ts` | Bearer token on local API ports 3000/3100 and exclusion of unrelated hosts |
 | Registration behavior | `src/app/pages/register/register.page.spec.ts` | Required controls, validation, registration success/navigation, and duplicate-account errors |
-| Password migration | `test/password-migration.test.js` | Legacy hashing, preservation of existing hashes, count-only output, rerun safety |
-| Backend REST/MongoDB | `test/backend.test.js` | Registration, password hashes, bearer auth, forged/tampered token rejection, profile isolation, authorization, age, bans, requests, audit persistence |
+| Password migration | `test/password-migration.test.js` | Mocha/Chai: legacy hashing, preservation of existing hashes, count-only output, rerun safety |
+| Backend REST/MongoDB | `test/backend.test.js` | 19 Mocha/Chai integration cases: registration/password hashes, JWT authorization, profile isolation and persisted updates, Groups GET/405, group-admin scope, membership approval/rejection state, channel CRUD/member access, Super Admin group approval, age/bans, requests/audit, uploads, and Socket.IO persistence/isolation |
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
 | Socket.IO | `test/backend.test.js` | JWT socket auth, missing/tampered token rejection, authenticated sender identity, room join, delivery, isolation, persistence, presence |
-| E2E | `test/e2e.test.js` | Desktop/mobile browser registration/auth/logout/route protection, profile/image workflows and image decoding, group membership/channel management/moderation, two-user typing/text/image chat and persistence, and role authorization |
+| Cypress E2E | `cypress/e2e/workflows.cy.js` | 5 real-browser workflows: registration/auth/logout/route protection, profile/image decoding, group membership, channel creation, moderation, role authorization, mobile layout |
+| Playwright E2E | `test/e2e.test.js` | 7 real-browser workflows including two-context chat, typing/presence, room access, text/image delivery, avatar decoding, and persistence after reload |
 
 Commands actually configured in `package.json`:
 
@@ -440,12 +445,14 @@ npm test
 npm run test:frontend
 npm run test:backend
 npm run test:migration
+npm run test:cypress
+npm run test:playwright
 npm run test:e2e
 npm run test:all
 npm run build
 ```
 
-Backend and E2E suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. Both use API port 3100 and must not run concurrently. E2E uses frontend port 4201. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. Run `npm run test:all` when ports 3100 and 4201 are free.
+Backend, Cypress, and Playwright suites use `betterchat_test`, seed deterministic records with bcrypt hashes, use test-only JWT secrets, and drop only that test database during teardown. They use API port 3100; Cypress and Playwright use frontend port 4201. The aggregate command runs them sequentially and runners verify isolated ports are free before seeding. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. The most recent run passed frontend 39, backend 19, migration 1, Cypress 5, and Playwright 7 tests; `npm run build` passed with size-budget warnings. Run `npm run test:all` when ports 3100 and 4201 are free.
 
 ## 16. Installation and Running
 
@@ -513,7 +520,7 @@ The application starts with the existing MongoDB data configured by `MONGODB_DB`
 | Text chat | Socket.IO rooms, validation, MongoDB history, join/leave events |
 | Images | Profile images plus validated multipart image messages, local generated files, MongoDB metadata, and room broadcast |
 | Validation | Angular UX checks plus authoritative server checks |
-| Automated tests | Frontend, backend/MongoDB/Socket.IO, image, and Playwright E2E suites |
+| Automated tests | Angular/Vitest, Mocha/Chai backend integration, Cypress browser workflows, and Playwright concurrent-user E2E |
 
 ## 19. Current Screens and Storyboards
 
@@ -564,7 +571,7 @@ Mobile viewport captures (390 x 844) also verify no document-level horizontal ov
 | Chat | Prototype/local interface | Socket.IO rooms, persistent text history, presence events |
 | Images | Not implemented | Validated image messages and controlled local upload storage |
 | Validation | Basic workflow checks | Client and server validation with safe error responses |
-| Testing | Basic Angular tests | Frontend, backend, Socket.IO, image, and Playwright E2E tests |
+| Testing | Basic Angular tests | Angular/Vitest, Mocha/Chai backend integration, Cypress workflows, and retained Playwright concurrent-user E2E |
 | UI | Initial Angular interface | Responsive, accessible navigation and chat polish |
 
 ## 21. Security and Design Considerations

@@ -48,8 +48,10 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 | How do avatars appear in chat? | `senderProfileImageUrl`, ChatRoomPage |
 | What validation is client-side? | Angular form/page handlers and file selectors |
 | What validation is server-side? | shared validators, image signature checks, route authorization |
-| What automated tests exist? | `src/app/**/*.spec.ts`, `test/backend.test.js`, `test/e2e.test.js` |
-| How is the test database isolated? | test setup in `test/backend.test.js` and `test/e2e.test.js` |
+| What automated tests exist? | Vitest 39, Mocha backend 19, Mocha migration 1, Cypress 5, Playwright 7; see `TESTING.md` for files and commands |
+| How is the test database isolated? | `test/backend.test.js`, `test/cypress-runner.js`, and `test/e2e.test.js` seed/drop only `betterchat_test` |
+| Why use both Cypress and Playwright? | Cypress covers taught sequential browser workflows; Playwright retains two simultaneous authenticated browser contexts for real-time chat delivery/isolation |
+| What do Mocha and Chai add? | Mocha provides backend test lifecycle/spec structure; Chai provides readable strict assertions while the integration tests still exercise real Express/MongoDB/Socket.IO |
 | What is the repository structure? | `phase2.md` Repository Structure section |
 | What are the real limitations? | `phase2.md` Known Limitations section |
 
