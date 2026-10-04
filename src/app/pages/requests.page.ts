@@ -1,17 +1,14 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ApiService } from '../services/api.service';
-import { AppRequest, RequestStatus } from '../models/request';
+import { AppRequest } from '../models/request';
 import { Group } from '../models/group';
 import { AuthenticatedShellComponent } from '../authenticated-shell.component';
-
-type RequestFilter = 'all' | RequestStatus;
 
 @Component({
   selector: 'app-requests-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, AuthenticatedShellComponent],
+  imports: [CommonModule, AuthenticatedShellComponent],
   template: `
     <app-authenticated-shell>
       <div class="page-header">
@@ -29,12 +26,11 @@ type RequestFilter = 'all' | RequestStatus;
       <section class="request-panel">
         <div class="request-toolbar">
           <div><h2>Request history</h2><p>Requests remain here after they are reviewed.</p></div>
-          <label>Show <select [ngModel]="filter()" (ngModelChange)="filter.set($event)"><option value="all">All</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></label>
         </div>
 
-        <div *ngIf="filteredRequests().length === 0" class="empty-state">No requests match this filter.</div>
+        <div *ngIf="requests().length === 0" class="empty-state">No requests have been submitted yet.</div>
         <div *ngIf="message()" class="alert alert-error">{{ message() }}</div>
-        <article *ngFor="let request of filteredRequests()" class="request-card">
+        <article *ngFor="let request of requests()" class="request-card">
           <div class="request-type-icon" [class]="'type-' + request.type" aria-hidden="true">{{ typeIcon(request.type) }}</div>
           <div class="request-details">
             <div class="request-card-heading"><h3>{{ requestTitle(request) }}</h3><span class="status-badge" [class]="'status-' + request.status">{{ request.status | titlecase }}</span></div>
@@ -57,8 +53,6 @@ type RequestFilter = 'all' | RequestStatus;
     .request-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--grey-lighter); }
     .request-toolbar h2 { margin: 0 0 4px; font-size: 18px; }
     .request-toolbar p { margin: 0; color: var(--grey); font-size: 12px; }
-    .request-toolbar label { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--grey); font-size: 12px; }
-    .request-toolbar select { height: 38px; }
     .request-card { display: flex; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--grey-lighter); }
     .request-card:last-child { border-bottom: 0; }
     .request-type-icon { width: 40px; height: 40px; flex: 0 0 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; background: var(--orange-soft); color: var(--primary-orange); font-size: 20px; font-weight: 700; }
@@ -82,12 +76,7 @@ type RequestFilter = 'all' | RequestStatus;
 export class RequestsPage implements OnInit {
   requests = signal<AppRequest[]>([]);
   groups = signal<Group[]>([]);
-  filter = signal<RequestFilter>('all');
   message = signal('');
-
-  filteredRequests(): AppRequest[] {
-    return this.filter() === 'all' ? this.requests() : this.requests().filter((request) => request.status === this.filter());
-  }
 
   constructor(private readonly api: ApiService) {}
 
@@ -105,7 +94,7 @@ export class RequestsPage implements OnInit {
     });
   }
 
-  countByStatus(status: RequestStatus): number { return this.requests().filter((request) => request.status === status).length; }
+  countByStatus(status: AppRequest['status']): number { return this.requests().filter((request) => request.status === status).length; }
 
   requestTitle(request: AppRequest): string {
     if (request.type === 'joinGroup') return 'Join group request';

@@ -18,17 +18,16 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
               <p class="page-subtitle">Discover communities and join conversations</p>
             </div>
 
-            <div class="search-controls">
-              <input class="search-input" [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)" placeholder="Search groups..." aria-label="Search groups" />
+            <div class="group-controls">
               <button type="button" class="btn-primary request-button" routerLink="/request-group"><span aria-hidden="true">+</span> Request Group</button>
             </div>
 
-            <div class="results-summary"><strong>{{ filteredGroups().length }}</strong> communities available</div>
+            <div class="results-summary"><strong>{{ allGroups().length }}</strong> communities available</div>
 
             <div *ngIf="message()" class="alert alert-error">{{ message() }}</div>
 
             <div class="group-grid">
-              <article *ngFor="let group of filteredGroups()" class="group-card card" [style.borderTopColor]="group.themeColor || 'var(--primary-orange)'">
+              <article *ngFor="let group of allGroups()" class="group-card card" [style.borderTopColor]="group.themeColor || 'var(--primary-orange)'">
                 <div class="group-card-header">
                   <div class="group-title">
                     <div class="group-icon" aria-hidden="true" [style.backgroundColor]="group.themeColor || 'var(--primary-orange)'">{{ groupInitial(group.name) }}</div>
@@ -55,7 +54,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
               </article>
             </div>
 
-            <div *ngIf="filteredGroups().length === 0" class="empty-state">
+            <div *ngIf="allGroups().length === 0" class="empty-state">
               <p>No groups found</p>
             </div>
 
@@ -282,28 +281,13 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
         margin: 0;
       }
 
-      .search-controls {
+      .group-controls {
         display: flex;
         gap: 12px;
         margin-bottom: 24px;
       }
 
       .request-button { display: inline-flex; align-items: center; gap: 8px; }
-
-      .search-input {
-        flex: 1;
-        padding: 12px 14px;
-        border: 1px solid var(--grey-lighter);
-        border-radius: var(--radius-md);
-        font-size: 14px;
-        height: 44px;
-      }
-
-      .search-input:focus {
-        outline: none;
-        border-color: var(--primary-orange);
-        box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
-      }
 
       .results-summary {
         margin: -8px 0 16px;
@@ -583,7 +567,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
           padding-top: 12px;
         }
 
-        .search-controls {
+        .group-controls {
           flex-direction: column;
         }
 
@@ -607,7 +591,6 @@ export class GroupsPage implements OnInit {
   currentUserAge: number | null = null;
   channelsByGroup = signal<Record<number, Channel[]>>({});
   pendingGroupIds = signal(new Set<number>());
-  searchTerm = signal('');
   proposalGroupId = signal<number | null>(null);
   proposalError = signal('');
   proposalName = '';
@@ -615,7 +598,7 @@ export class GroupsPage implements OnInit {
   isProposalAdmin(): boolean {
     const groupId = this.proposalGroupId();
     if (groupId === null || this.currentUserId === null) return false;
-    const group = this.filteredGroups().find((g) => g.id === groupId);
+    const group = this.allGroups().find((g) => g.id === groupId);
     return group ? (group.adminIds || []).includes(this.currentUserId) : false;
   }
 
@@ -658,11 +641,7 @@ export class GroupsPage implements OnInit {
     const today = new Date();
     return today.getFullYear() - birthDate.getFullYear() - ((today.getMonth() < birthDate.getMonth() || (today.getMonth() === birthDate.getMonth() && today.getDate() < birthDate.getDate())) ? 1 : 0);
   }
-  filteredGroups(): Group[] {
-    const term = this.searchTerm().trim().toLowerCase();
-    const groups = this.myGroups().concat(this.availableGroups());
-    return term ? groups.filter((group) => `${group.name} ${group.description}`.toLowerCase().includes(term)) : groups;
-  }
+  allGroups(): Group[] { return this.myGroups().concat(this.availableGroups()); }
 
   requestJoin(groupId: number): void {
     if (!this.currentUserId) return;
@@ -702,7 +681,7 @@ export class GroupsPage implements OnInit {
       return;
     }
 
-    const group = this.filteredGroups().find((g) => g.id === groupId);
+    const group = this.allGroups().find((g) => g.id === groupId);
     if (!group) return;
 
     const isGroupAdmin = group.adminIds?.includes(user.id) || false;

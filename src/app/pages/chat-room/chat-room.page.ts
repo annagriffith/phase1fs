@@ -37,7 +37,6 @@ import { Subscription } from 'rxjs';
           <p *ngIf="typingUsers().length" class="typing-indicator">{{ typingUsers().join(', ') }} {{ typingUsers().length === 1 ? 'is' : 'are' }} typing...</p>
           <p *ngIf="errorMessage()" class="chat-error">{{ errorMessage() }}</p>
           <div *ngIf="selectedImage" class="attachment-preview">
-            <img *ngIf="imagePreviewUrl" [src]="imagePreviewUrl" alt="Selected image preview" />
             <span>{{ selectedImage.name }}</span>
             <button type="button" (click)="clearSelectedImage()">Remove</button>
           </div>
@@ -174,7 +173,6 @@ import { Subscription } from 'rxjs';
     .chat-image { display: block; max-width: min(100%, 420px); max-height: 320px; margin-top: 6px; border-radius: 8px; object-fit: contain; }
     .image-caption, .image-fallback { display: block; margin-top: 4px; color: var(--grey); font-size: 12px; }
     .attachment-preview { display: flex; align-items: center; gap: 8px; padding: 8px 20px; border-top: 1px solid var(--grey-lighter); font-size: 12px; }
-    .attachment-preview img { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; }
     .attachment-preview button, .attach-button { border: 0; color: var(--primary-orange); background: transparent; cursor: pointer; font: inherit; }
     .attach-button.attach-disabled { color: var(--grey); cursor: not-allowed; }
     .attach-button input { display: none; }
@@ -310,7 +308,6 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   private currentChannelId = 0;
   private currentUserId = 0;
   selectedImage: File | null = null;
-  imagePreviewUrl: string | null = null;
   private typingTimeout: ReturnType<typeof setTimeout> | null = null;
   @ViewChild('messagesContainer') private messagesContainer?: ElementRef<HTMLElement>;
 
@@ -461,14 +458,11 @@ export class ChatRoomPage implements OnInit, OnDestroy {
     }
     this.clearSelectedImage();
     this.selectedImage = file;
-    this.imagePreviewUrl = URL.createObjectURL(file);
     this.errorMessage.set('');
   }
 
   clearSelectedImage(): void {
-    if (this.imagePreviewUrl) URL.revokeObjectURL(this.imagePreviewUrl);
     this.selectedImage = null;
-    this.imagePreviewUrl = null;
   }
 
   imageUrl(url: string): string {

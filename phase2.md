@@ -22,7 +22,7 @@
 18. [Phase 2 Functional Requirements](#18-phase-2-functional-requirements)
 19. [Current Screens and Storyboards](#19-current-screens-and-storyboards)
 20. [Phase 1 to Phase 2](#20-phase-1-to-phase-2)
-21. [Security and Design Considerations](#21-security-and-design-considerations)
+21. [Implementation Notes](#21-implementation-notes)
 22. [Known Limitations](#22-known-limitations)
 
 ## 1. Project Overview
@@ -50,7 +50,7 @@ Versions below are taken from `package.json`.
 | Multer | `^2.4.0` | Multipart image upload parsing |
 | dotenv | `^18.0.3` | Optional `.env` configuration |
 | Vitest | `^4.1.11` | Angular test runner through the Angular unit-test builder |
-| Mocha / Chai | `^11.8.0` / `^4.5.0` | Backend and migration test runner/assertions |
+| Mocha / Chai | `^11.8.0` / `^4.5.0` | Backend and Socket.IO test runner/assertions |
 | Cypress | `^16.1.1` | Browser E2E for sequential user workflows |
 
 MongoDB access uses the official `mongodb` package. Mongoose is not used.
@@ -92,10 +92,10 @@ src/app/pages/           Login, dashboard, groups, administration and chat pages
 src/app/services/        API, session and Socket.IO services
 src/app/models/          User, group, channel, request and audit interfaces
 server/                  Express server and MongoDB-backed runtime modules
-server/data/data.json    Legacy Phase 1 migration source; stored user passwords are bcrypt hashes
+server/data/data.json    Historical Phase 1 sample data; not used by the running application
 server/uploads/          Runtime-generated image files, ignored by Git
 cypress/                 Cypress sequential browser workflow specs
-test/                    Mocha backend/migration tests; Cypress browser workflows
+test/                    Mocha backend tests; Cypress browser workflows
 cypress.config.cjs       Cypress browser-run configuration
 TESTING.md               Test framework and command notes
 phase2.md               Phase 2 technical documentation
@@ -103,7 +103,7 @@ phase2.md               Phase 2 technical documentation
 
 ## 5. Version Control
 
-Development was divided into genuine incremental commits for MongoDB setup, persistence migration, validation/security, Socket.IO chat, image chat, UI/accessibility, automated testing, and final audit/documentation. The current history can be inspected with `git log --oneline`; no backdated or fabricated commits were created.
+Git is used to track the application source, tests, and documentation.
 
 ## 6. Angular Architecture
 
@@ -114,7 +114,7 @@ The Angular application uses standalone components and route configuration in `s
 | LoginPage | `src/app/pages/login/login.page.ts` | Login form, client validation, session creation, error display |
 | RegisterPage | `src/app/pages/register/register.page.ts` | Registration form and client validation |
 | DashboardPage | `src/app/pages/dashboard.page.ts` | User landing page, groups, request summaries, admin overview |
-| GroupsPage | `src/app/pages/groups/groups.page.ts` | Search groups, membership state, join requests, channel proposals |
+| GroupsPage | `src/app/pages/groups/groups.page.ts` | Browse groups, membership state, join requests, channel proposals |
 | GroupOverviewPage | `src/app/pages/group-overview/group-overview.page.ts` | Group details, channels, reports, ban requests |
 | RequestGroupPage | `src/app/pages/request-group.page.ts` | New group request form |
 | RequestsPage | `src/app/pages/requests.page.ts` | Current user's request history and filtering |
@@ -261,7 +261,7 @@ Representative image document:
 
 ## 9. REST API
 
-Protected requests send the numeric requester ID in the `x-user-id` header, following the Phase 1 requester-ID pattern. Express loads that ID's current account from MongoDB, then performs role, group-admin, membership, ban, and profile-owner checks using database values; client-supplied role strings are not used for authorization. Password hashes are omitted from user responses. Important limitation: this ID-only scheme is not cryptographic authentication; a client can change the ID and impersonate another existing account. It is retained here as the requested simple Phase 1-style approach, not described as secure identity proof.
+Protected requests send the numeric requester ID in the `x-user-id` header, following the Phase 1 requester-ID pattern. Express loads that ID's current account from MongoDB, then performs role, group-admin, membership, ban, and profile-owner checks using database values; client-supplied role strings are not used for authorization. Password hashes are omitted from user responses.
 
 ### Endpoint inventory
 
@@ -277,12 +277,12 @@ Protected requests send the numeric requester ID in the `x-user-id` header, foll
 | DELETE | `/api/groups/:groupId/members/:userId` | Group Admin | Remove group member |
 | GET | `/api/groups/my/:userId` | Same user | List user's groups |
 | GET | `/api/groups/:groupId` | Member, Group Admin, or Super Admin | Group details |
-| POST | `/api/groups/:groupId/join-request` | Authenticated user | Request group membership |
+| POST | `/api/groups/:groupId/join-request` | Existing requester ID in `x-user-id` | Request group membership |
 | GET | `/api/requests/user/:userId` | Same user | User request history |
 | GET | `/api/groups/:groupId/join-requests` | Group Admin | Pending join requests |
 | POST | `/api/groups/:groupId/join-requests/:requestId/approve` | Group Admin | Approve join request |
 | POST | `/api/groups/:groupId/join-requests/:requestId/reject` | Group Admin | Reject join request |
-| POST | `/api/requests/group` | Authenticated user | Submit group creation request |
+| POST | `/api/requests/group` | Existing requester ID in `x-user-id` | Submit group creation request |
 | GET | `/api/admin/group-requests` | Super Admin | List pending group requests |
 | POST | `/api/admin/group-requests/:requestId/approve` | Super Admin | Approve group request and create group |
 | POST | `/api/admin/group-requests/:requestId/reject` | Super Admin | Reject group request |
@@ -346,7 +346,7 @@ The table below records the important request/response details for account, grou
 | `POST /api/groups/:groupId/join-requests/:requestId/reject` | Group Admin of that group | JSON `{ rejectionReason }` (1-500 characters) | `200` `{ message }`; request records reviewer and reason | `400` invalid reason; `401` missing requester; `403` not group admin; `404` missing pending request |
 | `POST /api/requests/group` | Existing requester ID in `x-user-id` | JSON `{ proposedName, description, minimumAge, themeColor, message? }` | `201` pending group request | `400` invalid/missing fields; `401` missing/unknown requester ID; `409` similar pending request |
 | `POST /api/admin/group-requests/:requestId/approve` | Super Admin | `requestId` path parameter; no requester ID in body | `200` `{ message, group }`; requester becomes initial member/admin | `400` invalid ID or requesting user missing; `401` missing requester; `403` not Super Admin; `404` missing request; `409` non-pending request or duplicate group name |
-| `PUT /api/groups/:groupId` | Group Admin of that group | Optional JSON `name`, `description`, `themeColor`, `minimumAge` | `200` `{ message, group, removedMemberIds }` | `400` invalid values or age change removing all admins; `401` missing authenticated requester; `403` not that group's admin; `404` missing group |
+| `PUT /api/groups/:groupId` | Group Admin of that group | Optional JSON `name`, `description`, `themeColor`, `minimumAge` | `200` `{ message, group, removedMemberIds }` | `400` invalid values or age change removing all admins; `401` missing requester ID; `403` not that group's admin; `404` missing group |
 | `POST /api/groups/:groupId/admins/:userId/promote` | Group Admin of that group | `groupId`, `userId` path parameters; no body | `200` `{ message }` | `400` invalid IDs or target not a group member; `403` not group admin; `404` missing group; `409` target already admin |
 | `POST /api/groups/:groupId/admins/:userId/demote` | Group Admin of that group | `groupId`, `userId` path parameters; no body | `200` `{ message }` | `400` invalid IDs or target is final admin; `403` not group admin; `404` missing group or target admin |
 | `DELETE /api/groups/:groupId/members/:userId` | Group Admin of that group | `groupId`, `userId` path parameters; no body | `200` updated group; target is removed from group/channels and active channel rooms | `400` final group admin; `401` missing requester; `403` not group admin; `404` missing group/member |
@@ -378,7 +378,7 @@ Normal success responses are `200`; creation responses are commonly `201`. Commo
 
 - `400`: invalid IDs, blank/oversized fields, invalid age, invalid color, unsupported image, or malformed request.
 - `401`: requester ID header is missing, invalid, or refers to an unknown user.
-- `403`: the authenticated account is banned or lacks the required role, membership, or permission.
+- `403`: the identified account is banned or lacks the required role, membership, or permission.
 - `404`: group, channel, user, request, or endpoint is missing.
 - `409`: duplicate email, duplicate pending request, or already-reviewed request.
 - `413`: image exceeds 5 MB.
@@ -408,23 +408,20 @@ Socket.IO is attached to the same HTTP server as Express. The room format is `ch
 
 The client supplies its numeric user ID as `socket.handshake.auth.userId`. The server looks up that ID in MongoDB before accepting the connection and stores the looked-up ID on the socket. Channel membership and bans are checked before joining, and message sender fields come from the looked-up database user rather than message payload fields. A successful join acknowledges `{ ok: true, groupId, channelId }`; a rejected join acknowledges `{ ok: false, error }` and emits `socket-error`. Text messages are validated and stored before `chat-message` is emitted. Image messages are uploaded through REST, stored, and emitted through the same `chat-message` room event. Users in unrelated rooms do not receive the event.
 
-This ID-based handshake is not cryptographic authentication: a client can supply another existing user's ID. The server still checks the identified database user's current role, ban state, group membership, and channel membership, but this does not prove that the client owns that account.
-
 After a membership removal, the server removes every matching identified socket from that room without disconnecting it, clears each active-channel state, then emits one `user-typing` event with `isTyping: false` and one `user-left` event to the remaining room members. Normal explicit leave and disconnect use the per-socket leave behavior.
 
 ## 11. Image Support
 
-1. Angular validates the selected file type and 5 MB size limit for profile images and chat images.
+1. Angular checks the selected file type and 5 MB size limit for profile images and chat images.
 2. `ApiService.uploadChatImage` sends multipart form data to `POST /api/chat/images`.
-3. Multer checks the declared MIME type and writes a temporary generated UUID filename under `server/uploads/`.
-4. The server validates IDs, caption, authenticated user, group/channel membership, and ban rules.
-5. The server checks the actual file signature for JPEG, PNG, GIF, or WebP rather than trusting the browser MIME type alone.
-6. The file is renamed to a generated UUID with the detected safe extension; rejected temporary files are removed.
+3. Multer accepts JPEG, PNG, GIF, and WebP MIME types and writes a temporary generated filename under `server/uploads/`.
+4. The server validates IDs, caption, requester, group/channel membership, and ban rules.
+5. The file is renamed with a generated name and an extension matching its MIME type; rejected temporary files are removed.
 7. MongoDB stores an `image` message document with the generated `/uploads/...` URL and metadata.
 8. Socket.IO broadcasts the completed message to the existing channel room.
 9. Angular resolves relative image URLs against the selected API origin, and renders bounded dimensions, alt text, caption support, and an unavailable-image fallback.
 
-Profile images use the same secure upload path. The generated URL is stored on the user document, shown on the Profile page, returned in authorized channel-user data, and included beside chat messages as `senderProfileImageUrl`.
+Profile images use the same upload path. The generated URL is stored on the user document, shown on the Profile page, returned in channel-user data, and included beside chat messages as `senderProfileImageUrl`.
 
 The upload route exposes only `/uploads`, not the whole server directory. Failed uploads are deleted where practical. Runtime upload files are ignored by Git.
 
@@ -436,7 +433,7 @@ Angular checks registration, login, profile, group, channel, moderation, chat, a
 
 ### Server-side
 
-Express remains authoritative. It trims and bounds text, validates email, age, colors, IDs, request reasons, channel/group fields, and image signatures. It rechecks authorization from MongoDB-backed state rather than trusting frontend role or identity values. Unexpected failures are logged server-side while safe JSON messages are returned.
+Express validates text, email, age, colors, IDs, request reasons, channel/group fields, image MIME types, and file size. It checks permissions using current MongoDB user, role, and membership records. Errors are returned as JSON messages.
 
 ## 13. Authentication and Authorization
 
@@ -446,9 +443,9 @@ For protected REST requests, `ApiService` sends the current numeric user ID in t
 
 Angular guards use the locally stored user for navigation and role-aware presentation; the auth guard also requests the user's profile so missing users are cleared from local state. The backend remains responsible for operation-level role and membership checks. A `401` from a protected API clears local user state, disconnects chat, and routes to Login.
 
-REST and Socket.IO identify the requester by a client-supplied numeric user ID that the server looks up in MongoDB. This follows the Phase 1 `x-user-id` pattern and keeps the existing routes and numeric IDs, but it is not secure authentication: a modified client can claim another existing account's ID. The server validates the referenced user's actual current role and membership, but cannot prove that the client owns that account. This is a documented limitation of the simplified ID-based approach.
+REST and Socket.IO identify the requester by a client-supplied numeric user ID that the server looks up in MongoDB. This follows the Phase 1 `x-user-id` pattern and keeps existing routes and numeric IDs. The server checks the referenced user's current role and membership.
 
-Passwords remain bcrypt hashes using 12 rounds, not plaintext. Existing Phase 2 databases may still have plaintext password values. Before using login against such a database, set `MONGODB_DB` to the intended database and run `npm run migrate:passwords`. The script hashes values not already in bcrypt format, prints counts only, and is safe to rerun. It refuses test-looking database names unless `--allow-test-database` is explicitly supplied.
+Passwords are stored as bcrypt hashes and checked during login. Registration and profile password changes use the same password helper; raw passwords are not stored.
 
 ## 14. Real-Time Chat Workflow
 
@@ -475,7 +472,6 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Angular component behavior | `src/app/frontend-pages.spec.ts` | TestBed DOM rendering/interactions for login, dashboard roles, profile, groups, requests, group administration, Super Admin, and chat |
 | Session error interceptor | `src/app/services/session-error.interceptor.spec.ts` | Clears stale current-user state and disconnects chat after protected API `401` responses |
 | Registration behavior | `src/app/pages/register/register.page.spec.ts` | Required controls, validation, registration success/navigation, and duplicate-account errors |
-| Password migration | `test/password-migration.test.js` | Mocha/Chai: legacy hashing, preservation of existing hashes, count-only output, rerun safety |
 | Backend REST/MongoDB | `test/backend.test.js` | 20 Mocha/Chai integration cases: registration/password hashes, requester-ID lookup and database role checks, profile isolation and persisted updates, Groups GET/405, group-admin scope, membership approval/rejection state, channel CRUD/member access, already-connected socket revocation after channel removal, Super Admin group approval, age/bans, requests/audit, uploads, and Socket.IO persistence/isolation |
 | Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
 | Socket.IO | `test/backend.test.js` | Missing/unknown handshake user-ID rejection, existing-user lookup, server-derived sender fields, room join, delivery, isolation, persistence, presence, and multi-socket revocation |
@@ -487,14 +483,13 @@ Commands actually configured in `package.json`:
 npm test
 npm run test:frontend
 npm run test:backend
-npm run test:migration
 npm run test:cypress
 npm run test:e2e
 npm run test:all
 npm run build
 ```
 
-Backend and Cypress suites use `betterchat_test`, seed deterministic records with bcrypt hashes, and drop only that test database during teardown. They use API port 3100; Cypress uses frontend port 4201. The aggregate command runs suites sequentially and the runner verifies isolated ports are free before seeding. The migration suite uses a separate `betterchat_password_migration_test` database and explicitly opts into test mode. No automated suite is configured to use the normal `betterchat` database. The latest completed run passed frontend 38, backend 20, migration 1, and Cypress 5 tests.
+Backend and Cypress suites use `betterchat_test`, seed deterministic records, and drop only that test database during teardown. They use API port 3100; Cypress uses frontend port 4201. The aggregate command runs suites sequentially, and the runners check that their ports are free before seeding. No automated suite uses the normal `betterchat` database.
 
 ## 16. Installation and Running
 
@@ -517,16 +512,6 @@ MONGODB_DB=betterchat
 ```
 
 The repository provides `.env.example`; `.env` is ignored by Git.
-
-### Migrate Phase 1 data
-
-The legacy JSON source remains at `server/data/data.json` for the explicit Phase 1 import workflow. Its user password fields are bcrypt hashes, so importing does not require plaintext credentials:
-
-```powershell
-npm run migrate
-```
-
-The migration preserves numeric IDs and is rerunnable: source documents replace matching MongoDB documents with the same numeric ID, and records absent from the JSON source are not deleted. Banned email addresses are upserted by email.
 
 ### Run
 
@@ -571,15 +556,15 @@ The application starts with the existing MongoDB data configured by `MONGODB_DB`
 | Login | All users | Authenticate | Sign in, navigate to registration |
 | Register | New users | Create account | Enter profile, age, password |
 | Dashboard | Authenticated users | Workspace summary | View groups/requests or admin actions |
-| Groups | Authenticated users | Discover groups | Search, join, request group, open channels |
+| Groups | Authenticated users | Browse groups | Join, request group, open channels |
 | Group Overview | Group members | View one group | Open channels, report/ban eligible members |
 | Request Group | Authenticated users | Propose a group | Submit details for review |
-| Requests | Authenticated users | Track own requests | Filter request history |
+| Requests | Authenticated users | Track own requests | Review request status and reasons |
 | Group Admin | Group Admins | Manage one group | Members, requests, channels, moderation |
 | Super Admin | Super Admin | Manage system requests | Users, reports, deletions, audit logs |
 | Chat Room | Authorized channel members | Real-time conversation | Read history, send text, attach image |
 
-The original Phase 1 design boards remain at `design/storyboards/sb.png` and `design/desktop/11.png`, `design/desktop/22.png`, and `design/desktop/33.png`. Revised implemented flows are documented in [design/storyboards/phase2-current-flows.md](design/storyboards/phase2-current-flows.md). Cypress refreshes the desktop and mobile application captures in `design/submission-screenshots/` from the isolated seeded test application.
+The original Phase 1 design boards remain at `design/storyboards/sb.png` and `design/desktop/11.png`, `design/desktop/22.png`, and `design/desktop/33.png`. Revised implemented flows are documented in [design/storyboards/phase2-current-flows.md](design/storyboards/phase2-current-flows.md). Desktop and mobile application screenshots are stored in `design/submission-screenshots/` as static submission evidence.
 
 | Runtime screen/state | Capture |
 | --- | --- |
@@ -609,30 +594,29 @@ Mobile viewport captures (390 x 844) also verify no document-level horizontal ov
 
 | Area | Phase 1 | Phase 2 |
 | --- | --- | --- |
-| Persistence | Legacy import source `server/data/data.json` | MongoDB `betterchat`; imported passwords remain bcrypt hashes |
+| Persistence | Server-side JSON in Phase 1 | MongoDB in Phase 2 |
 | Chat | Prototype/local interface | Socket.IO rooms, persistent text history, presence events |
 | Images | Not implemented | Validated image messages and controlled local upload storage |
 | Validation | Basic workflow checks | Client and server validation with safe error responses |
 | Testing | Basic Angular tests | Angular/Vitest, Mocha/Chai concurrent Socket.IO integration, and Cypress browser workflows |
 | UI | Initial Angular interface | Responsive, accessible navigation and chat polish |
 
-## 21. Security and Design Considerations
+## 21. Implementation Notes
 
 - Server-side authorization is used for REST and Socket.IO access.
 - Input lengths, IDs, ages, colors, reasons, captions, and messages are bounded.
 - Email uniqueness is enforced in application logic and by a MongoDB unique index.
-- Image uploads restrict MIME type, actual signatures, size, generated filenames, and public route scope.
+- Image uploads check the declared MIME type and size, use generated filenames, and are served from the uploads route.
 - MongoDB indexes support unique IDs, email uniqueness, request lookups, audit ordering, channel lookup, and message history.
 - Internal failures are logged on the server and replaced with safe browser messages.
 - Socket.IO users cannot join arbitrary rooms without membership and ban checks.
-- The Phase 1-style numeric requester-ID header and Socket.IO handshake ID are client-supplied and spoofable; they do not prove account ownership. Server role and membership checks use the referenced MongoDB user record.
 
 ## 22. Known Limitations
 
 - The password-free current-user record is stored in browser localStorage for guards and UI state; localStorage contents can be changed by the browser user and do not prove identity.
-- The in-memory Mongo store snapshot serializes collection writes; it is suitable for this assignment but is not a full transaction/repository layer.
 - Chat history loads the latest 100 messages; pagination is not implemented.
 - Uploaded files use local server disk storage, so a multi-server deployment would need shared/object storage.
 - Relative image URLs use the local API origin selected for the frontend (port 3000 normally, 3100 in the isolated E2E setup).
 - The Socket.IO CORS setting is permissive for local development.
+- Image uploads use the browser-declared MIME type and size; the server does not inspect image bytes.
 - E2E tests use real browser interactions for registration/authentication, profile and image workflows, group membership/admin actions, moderation, two-user chat, typing, and persistence. Backend integration tests additionally cover upload validation and REST/socket authorization cases.

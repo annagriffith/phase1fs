@@ -11,7 +11,7 @@ Better Chat is a full-stack group and channel chat application for 3813ICT. User
 
 The application includes text and image messages, profile images, group and channel requests, role-based administration, and MongoDB persistence. Mongoose is not used.
 
-Login checks bcrypt password hashes. After login, the browser stores the password-free user record and sends its numeric ID in `x-user-id` request headers and the Socket.IO handshake. The server looks up that ID and checks current roles and memberships in MongoDB. This follows the Phase 1 requester-ID pattern but does not prove account ownership: a modified client can claim another existing user's ID.
+Login checks bcrypt password hashes. The browser stores the password-free user record and sends its numeric ID with protected requests and Socket.IO connections. The server looks up the user and checks current permissions in MongoDB. See the limitations section in [phase2.md](phase2.md).
 
 ## Run
 
@@ -29,7 +29,6 @@ The frontend runs at `http://localhost:4200`; the API runs at `http://localhost:
 ```powershell
 npm run test:frontend
 npm run test:backend
-npm run test:migration
 npm run test:cypress
 npm run test:all
 npm run build

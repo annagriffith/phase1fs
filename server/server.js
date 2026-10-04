@@ -26,6 +26,7 @@ const httpServer = http.createServer(app);
 const PORT = Number(process.env.PORT || 3000);
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
 let chatIo;
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -37,7 +38,7 @@ const upload = multer({
   }),
   limits: { fileSize: MAX_IMAGE_SIZE },
   fileFilter: (_req, file, callback) => {
-    callback(null, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.mimetype));
+    callback(null, Object.hasOwn(IMAGE_EXTENSIONS, file.mimetype));
   },
 });
 
@@ -156,10 +157,6 @@ function canManageGroup(group, requester) {
   return isGroupAdmin(group, requester.id);
 }
 
-function requireRequester(req, users) {
-  return getRequester(req, users);
-}
-
 function addAuditLog(action, actorUserId, targetType, targetId, details) {
   const auditLogs = loadAuditLogs();
   auditLogs.push({
@@ -172,15 +169,6 @@ function addAuditLog(action, actorUserId, targetType, targetId, details) {
     createdAt: new Date().toISOString(),
   });
   saveAuditLogs(auditLogs);
-}
-
-// Trust the file signature rather than the client-supplied MIME type or extension.
-function detectImageType(buffer) {
-  if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return { extension: 'jpg', mimeType: 'image/jpeg' };
-  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { extension: 'png', mimeType: 'image/png' };
-  if (buffer.subarray(0, 6).toString('ascii') === 'GIF87a' || buffer.subarray(0, 6).toString('ascii') === 'GIF89a') return { extension: 'gif', mimeType: 'image/gif' };
-  if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return { extension: 'webp', mimeType: 'image/webp' };
-  return null;
 }
 
 function parseImageUpload(req, res, next) {
@@ -220,14 +208,8 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
     return res.status(403).json({ message: 'You are not allowed to upload to this channel.' });
   }
 
-  const fileBuffer = await fs.promises.readFile(req.file.path);
-  const imageType = detectImageType(fileBuffer);
-  if (!imageType) {
-    await fs.promises.unlink(req.file.path).catch(() => undefined);
-    return res.status(400).json({ message: 'The uploaded file is not a valid supported image.' });
-  }
-
-  const filename = `${crypto.randomUUID()}.${imageType.extension}`;
+  const mimeType = req.file.mimetype;
+  const filename = `${crypto.randomUUID()}.${IMAGE_EXTENSIONS[mimeType]}`;
   const finalPath = path.join(UPLOADS_DIR, filename);
   await fs.promises.rename(req.file.path, finalPath);
 
@@ -245,7 +227,7 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
       content: `/uploads/${filename}`,
       imageUrl: `/uploads/${filename}`,
       caption,
-      mimeType: imageType.mimeType,
+      mimeType,
       createdAt: new Date().toISOString(),
     };
     await collection.insertOne(message);
@@ -268,14 +250,7 @@ app.post('/api/users/:userId/profile-image', parseImageUpload, async (req, res) 
   }
   if (!req.file) return res.status(400).json({ message: 'Please select a JPEG, PNG, GIF or WebP image.' });
 
-  const fileBuffer = await fs.promises.readFile(req.file.path);
-  const imageType = detectImageType(fileBuffer);
-  if (!imageType) {
-    await fs.promises.unlink(req.file.path).catch(() => undefined);
-    return res.status(400).json({ message: 'The uploaded file is not a valid supported image.' });
-  }
-
-  const filename = `${crypto.randomUUID()}.${imageType.extension}`;
+  const filename = `${crypto.randomUUID()}.${IMAGE_EXTENSIONS[req.file.mimetype]}`;
   const finalPath = path.join(UPLOADS_DIR, filename);
   await fs.promises.rename(req.file.path, finalPath);
   const users = loadUsers();
@@ -429,7 +404,7 @@ app.post('/api/groups', (req, res) => {
 });
 
 app.delete('/api/groups/:groupId/members/:userId', async (req, res) => {
-  const requester = requireRequester(req, loadUsers());
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const userId = toId(req.params.userId);
   const groups = loadGroups();

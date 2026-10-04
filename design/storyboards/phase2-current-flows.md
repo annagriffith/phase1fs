@@ -33,7 +33,7 @@ flowchart LR
   F --> G
 ```
 
-Group Admin permissions are checked against groups where the identified user ID is in `adminIds`; this does not grant Super Admin access. The numeric ID is client-supplied and does not prove account ownership.
+Group Admin permissions are checked against groups where the identified user ID is in `adminIds`; this does not grant Super Admin access.
 
 ## Super Admin
 

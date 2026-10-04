@@ -182,16 +182,13 @@ describe('GroupsPage', () => {
 
   afterEach(() => localStorage.clear());
 
-  it('renders available groups and filters them from the search input', () => {
+  it('renders available groups without hiding membership actions', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.textContent).toContain('Robotics Club');
     expect(element.textContent).toContain('Book Circle');
-    const search = element.querySelector<HTMLInputElement>('[aria-label="Search groups"]')!;
-    search.value = 'book';
-    search.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    expect(element.textContent).toContain('Book Circle');
-    expect(element.textContent).not.toContain('Robotics Club');
+    expect(element.querySelector('[aria-label="Search groups"]')).toBeNull();
+    const bookGroup = [...element.querySelectorAll('.group-card')].find((card) => card.textContent?.includes('Book Circle'));
+    expect(bookGroup?.textContent).toContain('Request to Join');
   });
 
   it('submits a join request and changes the rendered group state', () => {
@@ -260,17 +257,12 @@ describe('RequestsPage', () => {
 
   afterEach(() => localStorage.clear());
 
-  it('renders request history and filters by the selected status', () => {
+  it('renders the full request history with status summaries', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.textContent).toContain('Robotics Club');
     expect(element.textContent).toContain('Music Circle');
-    const filter = element.querySelector('select')!;
-    filter.value = 'pending';
-    filter.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
     expect(element.textContent).toContain('Join group request');
-    expect(element.textContent).not.toContain('Music Circle');
-    expect(element.querySelector('.request-summary')?.textContent).toContain('1');
+    expect(element.querySelector('.request-summary')?.textContent).toContain('2');
   });
 });
 

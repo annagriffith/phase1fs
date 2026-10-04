@@ -476,6 +476,13 @@ it('rejects invalid and unauthorized image uploads', async () => {
   const fs = require('node:fs');
   const uploadsPath = path.join(root, 'server', 'uploads');
   const temporaryUploadsBefore = fs.readdirSync(uploadsPath).filter((filename) => filename.endsWith('.upload'));
+  const missingImageForm = new FormData();
+  missingImageForm.append('groupId', '10');
+  missingImageForm.append('channelId', '10');
+  const missingImage = await request('/api/chat/images', withUser(3, { method: 'POST', body: missingImageForm }));
+  assert.strictEqual(missingImage.status, 400);
+  assert.match((await missingImage.json()).message, /select a JPEG, PNG, GIF or WebP image/i);
+
   const invalidIdForm = new FormData();
   invalidIdForm.append('image', new Blob([Buffer.from('invalid route identifiers')], { type: 'image/png' }), 'invalid-ids.png');
   invalidIdForm.append('groupId', 'not-a-group');
