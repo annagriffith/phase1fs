@@ -23,8 +23,7 @@ function connectSocketPeer({ email, password, groupId = 2001, channelId = 2001 }
 }
 
 module.exports = defineConfig({
-  video: false,
-  screenshotOnRunFailure: true,
+  screenshotOnRunFailure: false,
   e2e: {
     baseUrl: 'http://127.0.0.1:4201',
     specPattern: 'cypress/e2e/**/*.cy.js',

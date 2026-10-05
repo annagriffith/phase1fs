@@ -53,14 +53,6 @@ export class ApiService {
     }>(`${this.baseUrl}/chat/images`, formData, { headers: this.asRequesterHeader(requesterId) });
   }
 
-  uploadProfileImage(userId: number, image: File): Observable<{ profileImageUrl: string }> {
-    const formData = new FormData();
-    formData.append('image', image, image.name);
-    return this.http.post<{ profileImageUrl: string }>(`${this.baseUrl}/users/${userId}/profile-image`, formData, {
-      headers: this.asRequesterHeader(userId),
-    });
-  }
-
   register(payload: {
     firstName: string;
     lastName: string;

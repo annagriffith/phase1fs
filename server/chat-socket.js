@@ -29,7 +29,7 @@ async function runSocketHandler(socket, callback, handler) {
   }
 }
 
-function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups, loadChannels }) {
+function createChatSocketServer(httpServer, { getDatabase }) {
   const io = new Server(httpServer, {
     cors: {
       origin: true,
@@ -37,6 +37,12 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
     },
   });
   const activeChannels = new Map();
+  const sendChannelMembers = (groupId, channelId) => {
+    const userIds = [...new Set([...activeChannels.values()]
+      .filter((active) => active.groupId === groupId && active.channelId === channelId)
+      .map((active) => active.userId))];
+    io.to(roomName(groupId, channelId)).emit('channel-members', { groupId, channelId, userIds });
+  };
 
   io.use(async (socket, next) => {
     try {
@@ -59,7 +65,12 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
       if (!activeChannel) return null;
       const previous = activeChannel;
       socket.leave(previous.room);
-      if (broadcastEvent) {
+      activeChannel = null;
+      activeChannels.delete(socket.id);
+      const userStillPresent = [...activeChannels.values()].some((active) =>
+        active.userId === socket.userId && active.groupId === previous.groupId && active.channelId === previous.channelId,
+      );
+      if (broadcastEvent && !userStillPresent) {
         socket.to(previous.room).emit('user-typing', {
           userId: socket.userId,
           userName: previous.userName,
@@ -74,20 +85,19 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
           channelId: previous.channelId,
         });
       }
-      activeChannel = null;
-      activeChannels.delete(socket.id);
+      if (broadcastEvent) sendChannelMembers(previous.groupId, previous.channelId);
       return previous;
     };
 
     socket.on('join-channel', (payload = {}, callback) => runSocketHandler(socket, callback, async () => {
       const groupId = toId(payload.groupId);
       const channelId = toId(payload.channelId);
-      const users = loadUsers();
-      const groups = loadGroups();
-      const channels = loadChannels();
-      const user = users.find((candidate) => candidate.id === socket.userId);
-      const group = groups.find((candidate) => candidate.id === groupId);
-      const channel = channels.find((candidate) => candidate.id === channelId && candidate.groupId === groupId);
+      const database = getDatabase();
+      const [user, group, channel] = await Promise.all([
+        database.collection('users').findOne({ id: socket.userId }),
+        database.collection('groups').findOne({ id: groupId }),
+        database.collection('channels').findOne({ id: channelId, groupId }),
+      ]);
 
       if (Number.isNaN(groupId) || Number.isNaN(channelId)) {
         return sendSocketError(socket, callback, 'Invalid group or channel.', 'INVALID_ID');
@@ -126,6 +136,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         channelId,
         leave: (broadcastEvent = true) => leaveActiveChannel(broadcastEvent),
       });
+      sendChannelMembers(groupId, channelId);
 
       const messages = await getDatabase()
         .collection('chatMessages')
@@ -153,9 +164,12 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         return sendSocketError(socket, callback, 'Typing status must be true or false.', 'INVALID_TYPING_STATUS');
       }
 
-      const user = loadUsers().find((candidate) => candidate.id === socket.userId);
-      const group = loadGroups().find((candidate) => candidate.id === activeChannel.groupId);
-      const channel = loadChannels().find((candidate) => candidate.id === activeChannel.channelId && candidate.groupId === activeChannel.groupId);
+      const database = getDatabase();
+      const [user, group, channel] = await Promise.all([
+        database.collection('users').findOne({ id: socket.userId }),
+        database.collection('groups').findOne({ id: activeChannel.groupId }),
+        database.collection('channels').findOne({ id: activeChannel.channelId, groupId: activeChannel.groupId }),
+      ]);
       if (!user || !group || !channel || user.banned || (group.bannedUserIds || []).includes(user.id) || !(group.memberIds || []).includes(user.id) || !(channel.memberIds || []).includes(user.id)) {
         return sendSocketError(socket, callback, 'You are no longer authorized for this channel.', 'FORBIDDEN');
       }
@@ -184,12 +198,12 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         return sendSocketError(socket, callback, 'Message must be between 1 and 1000 characters.', 'INVALID_MESSAGE');
       }
 
-      const users = loadUsers();
-      const groups = loadGroups();
-      const channels = loadChannels();
-      const user = users.find((candidate) => candidate.id === socket.userId);
-      const group = groups.find((candidate) => candidate.id === activeChannel.groupId);
-      const channel = channels.find((candidate) => candidate.id === activeChannel.channelId && candidate.groupId === activeChannel.groupId);
+      const database = getDatabase();
+      const [user, group, channel] = await Promise.all([
+        database.collection('users').findOne({ id: socket.userId }),
+        database.collection('groups').findOne({ id: activeChannel.groupId }),
+        database.collection('channels').findOne({ id: activeChannel.channelId, groupId: activeChannel.groupId }),
+      ]);
       if (!user || !group || !channel || user.banned || (group.bannedUserIds || []).includes(user.id) || !(group.memberIds || []).includes(user.id) || !(channel.memberIds || []).includes(user.id)) {
         return sendSocketError(socket, callback, 'You are no longer authorized for this channel.', 'FORBIDDEN');
       }
@@ -202,7 +216,6 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         channelId: activeChannel.channelId,
         senderId: user.id,
         senderName: `${user.firstName} ${user.lastName}`.trim(),
-        senderProfileImageUrl: user.profileImageUrl,
         type: 'text',
         content,
         createdAt: new Date().toISOString(),
@@ -246,6 +259,7 @@ function createChatSocketServer(httpServer, { getDatabase, loadUsers, loadGroups
         groupId,
         channelId,
       });
+      sendChannelMembers(groupId, channelId);
     }
     return matchingSockets.length;
   };

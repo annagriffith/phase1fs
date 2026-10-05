@@ -2,7 +2,9 @@ import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
+import { SessionService } from '../../services/session.service';
 import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
+import { isValidDateOfBirth } from '../../models/user';
 
 @Component({
   selector: 'app-profile-page',
@@ -18,8 +20,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
               <p class="page-subtitle">Manage your account details</p>
             </div>
             <div class="profile-header">
-                <img *ngIf="profileImageUrl" class="profile-avatar" [src]="imageUrl(profileImageUrl)" alt="Profile image" />
-                <div *ngIf="!profileImageUrl" class="profile-avatar">{{ email()?.charAt(0).toUpperCase() || 'U' }}</div>
+                <div class="profile-initial">{{ firstName.charAt(0).toUpperCase() || 'U' }}</div>
               <h2>{{ firstName }} {{ lastName }}</h2>
             </div>
 
@@ -48,13 +49,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
 
               <div class="form-group">
                 <label for="password">New Password</label>
-                <input id="password" type="password" [(ngModel)]="password" name="password" minlength="8" maxlength="128" placeholder="Leave blank to keep current password" />
-              </div>
-
-              <div class="form-group">
-                <label for="profile-image">Profile image</label>
-                <input id="profile-image" type="file" accept="image/jpeg,image/png,image/gif,image/webp" (change)="selectProfileImage($event)" />
-                <small>JPEG, PNG, GIF or WebP, maximum 5 MB.</small>
+                <input id="password" type="password" [(ngModel)]="password" name="password" placeholder="Leave blank to keep current password" />
               </div>
 
               <div *ngIf="message()" [ngClass]="{'alert': true, 'alert-success': message().includes('updated'), 'alert-error': message().includes('failed')}">
@@ -72,32 +67,6 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       .profile-page {
         min-height: 100vh;
         background: var(--bg-light);
-      }
-
-      .topbar-simple {
-        background: var(--bg-white);
-        border-bottom: 1px solid var(--grey-lighter);
-        padding: 24px;
-        display: flex;
-        align-items: center;
-        gap: 32px;
-      }
-
-      .topbar-back a {
-        color: var(--primary-orange);
-        text-decoration: none;
-        font-weight: 500;
-        font-size: 14px;
-      }
-
-      .topbar-back a:hover {
-        text-decoration: underline;
-      }
-
-      .topbar-simple h1 {
-        margin: 0;
-        font-size: 24px;
-        font-weight: 600;
       }
 
       .profile-container {
@@ -125,7 +94,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
         border-bottom: 1px solid var(--grey-lighter);
       }
 
-      .profile-avatar {
+      .profile-initial {
         width: 80px;
         height: 80px;
         border-radius: 50%;
@@ -136,7 +105,6 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
         color: white;
         font-weight: 700;
         font-size: 32px;
-        object-fit: cover;
       }
 
       .profile-header h2 {
@@ -227,12 +195,6 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
       }
 
       @media (max-width: 768px) {
-        .topbar-simple {
-          flex-direction: column;
-          align-items: flex-start;
-          gap: 16px;
-        }
-
         .profile-card {
           padding: 24px;
         }
@@ -244,64 +206,28 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
     `],
 })
 export class ProfilePage implements OnInit {
-  userId = 0; email = signal(''); profileImageUrl = ''; firstName = ''; lastName = ''; dateOfBirth = ''; password = ''; message = signal('');
+  userId = 0; email = signal(''); firstName = ''; lastName = ''; dateOfBirth = ''; password = ''; message = signal('');
   loading = signal(false);
-  constructor(private readonly api: ApiService) {}
+  constructor(private readonly api: ApiService, private readonly session: SessionService) {}
   ngOnInit(): void {
     const stored = localStorage.getItem('currentUser');
     this.userId = stored ? Number((JSON.parse(stored) as { id: number }).id) : 0;
     if (!this.userId) return;
     this.loading.set(true);
     this.api.getProfile(this.userId).subscribe({
-      next: (user) => { this.email.set(user.email); this.profileImageUrl = user.profileImageUrl || ''; this.firstName = user.firstName; this.lastName = user.lastName; this.dateOfBirth = user.dateOfBirth || ''; this.loading.set(false); },
+      next: (user) => { this.email.set(user.email); this.firstName = user.firstName; this.lastName = user.lastName; this.dateOfBirth = user.dateOfBirth || ''; this.loading.set(false); },
       error: () => { this.message.set('Unable to load your private profile.'); this.loading.set(false); },
     });
   }
   save(): void {
     const firstName = this.firstName.trim();
     const lastName = this.lastName.trim();
-    if (!firstName || !lastName || !this.isValidDateOfBirth(this.dateOfBirth)) {
+    if (!firstName || !lastName || !isValidDateOfBirth(this.dateOfBirth)) {
       this.message.set('Enter a valid name and date of birth.');
       return;
     }
-    if (this.password && (this.password.length < 8 || this.password.length > 128)) {
-      this.message.set('Password must be between 8 and 128 characters.');
-      return;
-    }
     const payload = { firstName, lastName, dateOfBirth: this.dateOfBirth, ...(this.password ? { password: this.password } : {}) };
-    this.api.updateProfile(this.userId, payload).subscribe({ next: (user) => { this.email.set(user.email); this.profileImageUrl = user.profileImageUrl || ''; this.dateOfBirth = user.dateOfBirth || this.dateOfBirth; this.password = ''; this.message.set('Profile updated.'); localStorage.setItem('currentUser', JSON.stringify(user)); }, error: (error) => { this.message.set(error?.error?.message || 'Profile update failed.'); } });
+    this.api.updateProfile(this.userId, payload).subscribe({ next: (user) => { this.email.set(user.email); this.dateOfBirth = user.dateOfBirth || this.dateOfBirth; this.password = ''; this.message.set('Profile updated.'); this.session.setCurrentUser(user); }, error: (error) => { this.message.set(error?.error?.message || 'Profile update failed.'); } });
   }
 
-  private isValidDateOfBirth(value: string): boolean {
-    const date = new Date(`${value}T00:00:00`);
-    const today = new Date();
-    const age = today.getFullYear() - date.getFullYear() - ((today.getMonth() < date.getMonth() || (today.getMonth() === date.getMonth() && today.getDate() < date.getDate())) ? 1 : 0);
-    return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(date.getTime()) && date <= today && age >= 1 && age <= 120;
-  }
-
-  selectProfileImage(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) {
-      this.message.set('Only JPEG, PNG, GIF and WebP images are supported.');
-      input.value = '';
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      this.message.set('Image must be smaller than 5 MB.');
-      input.value = '';
-      return;
-    }
-    this.api.uploadProfileImage(this.userId, file).subscribe({
-      next: (response) => { this.profileImageUrl = response.profileImageUrl; this.message.set('Profile image updated.'); },
-      error: (error) => { this.message.set(error?.error?.message || 'Profile image upload failed.'); },
-    });
-  }
-
-  imageUrl(url: string): string {
-    if (url.startsWith('http')) return url;
-    const apiPort = typeof window !== 'undefined' && window.location.port === '4201' ? 3100 : 3000;
-    return `http://localhost:${apiPort}${url}`;
-  }
 }

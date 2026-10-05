@@ -38,16 +38,7 @@ function getMongoDatabase() {
   return database;
 }
 
-async function closeMongoDB() {
-  if (client) {
-    await client.close();
-    client = undefined;
-    database = undefined;
-  }
-}
-
 module.exports = {
   connectToMongoDB,
   getMongoDatabase,
-  closeMongoDB,
 };

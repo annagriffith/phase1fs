@@ -9,17 +9,7 @@ const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
 const { createIdentifyRequester } = require('./auth');
 const { hashPassword, verifyPassword } = require('./passwords');
 const { createChatSocketServer, initializeChatMessages, roomName } = require('./chat-socket');
-const {
-  initializeMongoStore,
-  readDataStore,
-  saveDataStore,
-  saveUsers: persistUsers,
-  saveGroups: persistGroups,
-  saveChannels: persistChannels,
-  saveRequests: persistRequests,
-  saveAuditLogs: persistAuditLogs,
-  flushMongoWrites,
-} = require('./mongo-store');
+const { initializeMongoStore } = require('./mongo-store');
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -47,11 +37,8 @@ app.use(express.json());
 app.use('/uploads', express.static(UPLOADS_DIR, { fallthrough: false }));
 app.use('/api', createIdentifyRequester({ getDatabase: getMongoDatabase }));
 
-function loadUsers() {
-  return readDataStore().users.map(ensureDateOfBirth);
-}
-
 function ensureDateOfBirth(user) {
+  if (!user) return null;
   if (!user.dateOfBirth && Number.isFinite(Number(user.age))) {
     const birthYear = new Date().getFullYear() - Number(user.age);
     user.dateOfBirth = `${birthYear}-01-01`;
@@ -59,48 +46,9 @@ function ensureDateOfBirth(user) {
   return user;
 }
 
-function saveUsers(users) {
-  return persistUsers(getMongoDatabase(), users);
-}
-
-function loadGroups() {
-  return readDataStore().groups;
-}
-
-function saveGroups(groups) {
-  return persistGroups(getMongoDatabase(), groups);
-}
-
-function loadChannels() {
-  return readDataStore().channels;
-}
-
-function saveChannels(channels) {
-  return persistChannels(getMongoDatabase(), channels);
-}
-
-function loadRequests() {
-  return readDataStore().requests;
-}
-
-function saveRequests(requests) {
-  return persistRequests(getMongoDatabase(), requests);
-}
-
-function loadAuditLogs() {
-  return readDataStore().auditLogs;
-}
-
-function saveAuditLogs(auditLogs) {
-  return persistAuditLogs(getMongoDatabase(), auditLogs);
-}
-
-function writeDataStore(data) {
-  return saveDataStore(getMongoDatabase(), data);
-}
-
-function nextId(items) {
-  return items.length ? Math.max(...items.map((item) => Number(item.id) || 0)) + 1 : 1;
+async function nextId(collectionName) {
+  const latest = await getMongoDatabase().collection(collectionName).findOne({}, { sort: { id: -1 }, projection: { id: 1 } });
+  return Number(latest?.id || 0) + 1;
 }
 
 function toId(value) {
@@ -145,7 +93,7 @@ function getUserById(users, userId) {
   return users.find((user) => user.id === userId);
 }
 
-function getRequester(req, users) {
+function getRequester(req) {
   return req.requester || null;
 }
 
@@ -157,10 +105,9 @@ function canManageGroup(group, requester) {
   return isGroupAdmin(group, requester.id);
 }
 
-function addAuditLog(action, actorUserId, targetType, targetId, details) {
-  const auditLogs = loadAuditLogs();
-  auditLogs.push({
-    id: nextId(auditLogs),
+async function addAuditLog(action, actorUserId, targetType, targetId, details) {
+  await getMongoDatabase().collection('auditLogs').insertOne({
+    id: await nextId('auditLogs'),
     action,
     actorUserId,
     targetType,
@@ -168,7 +115,6 @@ function addAuditLog(action, actorUserId, targetType, targetId, details) {
     details,
     createdAt: new Date().toISOString(),
   });
-  saveAuditLogs(auditLogs);
 }
 
 function parseImageUpload(req, res, next) {
@@ -183,7 +129,7 @@ function parseImageUpload(req, res, next) {
 }
 
 app.post('/api/chat/images', parseImageUpload, async (req, res) => {
-  const requester = getRequester(req, loadUsers());
+  const requester = getRequester(req);
   const groupId = toId(req.body.groupId);
   const channelId = toId(req.body.channelId);
   const caption = String(req.body.caption || '').trim();
@@ -199,8 +145,11 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
     return res.status(400).json({ message: 'Image captions must be 500 characters or fewer.' });
   }
 
-  const group = loadGroups().find((item) => item.id === groupId);
-  const channel = loadChannels().find((item) => item.id === channelId && item.groupId === groupId);
+  const database = getMongoDatabase();
+  const [group, channel] = await Promise.all([
+    database.collection('groups').findOne({ id: groupId }),
+    database.collection('channels').findOne({ id: channelId, groupId }),
+  ]);
   const authorized = group && channel && !requester.banned && !(group.bannedUserIds || []).includes(requester.id)
     && (group.memberIds || []).includes(requester.id) && (channel.memberIds || []).includes(requester.id);
   if (!authorized) {
@@ -222,7 +171,6 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
       channelId,
       senderId: requester.id,
       senderName: `${requester.firstName} ${requester.lastName}`.trim(),
-      senderProfileImageUrl: requester.profileImageUrl,
       type: 'image',
       content: `/uploads/${filename}`,
       imageUrl: `/uploads/${filename}`,
@@ -241,57 +189,6 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
   }
 });
 
-app.post('/api/users/:userId/profile-image', parseImageUpload, async (req, res) => {
-  const requester = getRequester(req, loadUsers());
-  const userId = toId(req.params.userId);
-  if (!requester || requester.id !== userId) {
-    if (req.file?.path) await fs.promises.unlink(req.file.path).catch(() => undefined);
-    return res.status(403).json({ message: 'Private profile image access required.' });
-  }
-  if (!req.file) return res.status(400).json({ message: 'Please select a JPEG, PNG, GIF or WebP image.' });
-
-  const filename = `${crypto.randomUUID()}.${IMAGE_EXTENSIONS[req.file.mimetype]}`;
-  const finalPath = path.join(UPLOADS_DIR, filename);
-  await fs.promises.rename(req.file.path, finalPath);
-  const users = loadUsers();
-  const user = users.find((item) => item.id === userId);
-  if (!user) {
-    await fs.promises.unlink(finalPath).catch(() => undefined);
-    return res.status(404).json({ message: 'User not found.' });
-  }
-
-  const previousUrl = user.profileImageUrl;
-  user.profileImageUrl = `/uploads/${filename}`;
-  try {
-    saveUsers(users);
-    await flushMongoWrites();
-    if (previousUrl?.startsWith('/uploads/')) {
-      await fs.promises.unlink(path.join(UPLOADS_DIR, path.basename(previousUrl))).catch(() => undefined);
-    }
-    return res.status(201).json({ profileImageUrl: user.profileImageUrl });
-  } catch (error) {
-    await fs.promises.unlink(finalPath).catch(() => undefined);
-    throw error;
-  }
-});
-
-app.use((req, res, next) => {
-  const sendJson = res.json.bind(res);
-  res.json = (body) => {
-    flushMongoWrites()
-      .then(() => sendJson(body))
-      .catch((error) => {
-        console.error(`[database] ${error.message}`);
-        if (!res.headersSent) {
-          res.status(500);
-          sendJson({ message: 'Database operation failed.' });
-        }
-      });
-    return res;
-  };
-  next();
-});
-
 app.get('/api/test', (req, res) => {
   res.json({
     message: 'Better Chat server is working',
@@ -306,9 +203,9 @@ app.post('/api/login', async (req, res) => {
     return res.status(400).json({ message: 'Enter a valid email and password.' });
   }
 
-  const user = loadUsers().find((candidate) => candidate.email.toLowerCase() === email);
+  const user = ensureDateOfBirth(await getMongoDatabase().collection('users').findOne({ email }));
 
-  if (!user || user.banned || !(await verifyPassword(password, user.password))) {
+  if (!user || user.banned || !await verifyPassword(password, user.password)) {
     return res.status(401).json({ message: 'Invalid email or password.' });
   }
 
@@ -331,12 +228,12 @@ app.post('/api/register', async (req, res) => {
     return res.status(400).json({ message: 'Date of birth must describe an age between 1 and 120.' });
   }
 
-  if (password.length < 8 || password.length > 128) {
-    return res.status(400).json({ message: 'Password must be between 8 and 128 characters.' });
-  }
-
-  const data = readDataStore();
-  if (data.users.some((user) => user.email.toLowerCase() === email) || data.bannedEmails.includes(email)) {
+  const database = getMongoDatabase();
+  const [existingUser, bannedEmail] = await Promise.all([
+    database.collection('users').findOne({ email }),
+    database.collection('bannedEmails').findOne({ email }),
+  ]);
+  if (existingUser || bannedEmail) {
     return res.status(409).json({ message: 'Email is already registered.' });
   }
 
@@ -346,7 +243,7 @@ app.post('/api/register', async (req, res) => {
   }
 
   const user = {
-    id: nextId(data.users),
+    id: await nextId('users'),
     email,
     password: await hashPassword(password),
     firstName,
@@ -356,46 +253,46 @@ app.post('/api/register', async (req, res) => {
     banned: false,
   };
 
-  data.users.push(user);
-  writeDataStore(data);
+  await database.collection('users').insertOne(user);
 
   const { password: omittedPassword, ...safeUser } = user;
   return res.status(201).json(safeUser);
 });
 
-app.get('/api/users/:userId/profile', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/users/:userId/profile', async (req, res) => {
+  const requester = getRequester(req);
   const userId = toId(req.params.userId);
   if (!requester || requester.id !== userId) return res.status(403).json({ message: 'Private profile access required.' });
-  const user = loadUsers().find((item) => item.id === userId);
+  const user = ensureDateOfBirth(await getMongoDatabase().collection('users').findOne({ id: userId }));
   if (!user) return res.status(404).json({ message: 'User not found.' });
   const { password, ...safeUser } = user;
   return res.json(safeUser);
 });
 
 app.put('/api/users/:userId/profile', async (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+  const users = getMongoDatabase().collection('users');
+  const requester = getRequester(req);
   const userId = toId(req.params.userId);
   if (!requester || requester.id !== userId) return res.status(403).json({ message: 'Private profile access required.' });
-  const user = users.find((item) => item.id === userId);
+  const user = ensureDateOfBirth(await users.findOne({ id: userId }));
   if (!user) return res.status(404).json({ message: 'User not found.' });
   const firstName = String(req.body.firstName ?? user.firstName).trim();
   const lastName = String(req.body.lastName ?? user.lastName).trim();
   const dateOfBirth = req.body.dateOfBirth !== undefined ? String(req.body.dateOfBirth).trim() : user.dateOfBirth;
-  const password = req.body.password !== undefined ? String(req.body.password) : user.password;
-  if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidDateOfBirth(dateOfBirth) || !password) return res.status(400).json({ message: 'Enter valid profile details.' });
-  if (req.body.password !== undefined && (password.length < 8 || password.length > 128)) return res.status(400).json({ message: 'Password must be between 8 and 128 characters.' });
+  const password = req.body.password !== undefined ? String(req.body.password) : undefined;
+  if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidDateOfBirth(dateOfBirth) || (req.body.password !== undefined && !password)) return res.status(400).json({ message: 'Enter valid profile details.' });
   user.firstName = firstName; user.lastName = lastName; user.dateOfBirth = dateOfBirth; delete user.age;
-  if (req.body.password !== undefined) user.password = await hashPassword(password);
-  saveUsers(users);
-  addAuditLog('profile_updated', requester.id, 'user', user.id, {});
+  const update = { firstName, lastName, dateOfBirth };
+  if (password !== undefined) update.password = await hashPassword(password);
+  Object.assign(user, update);
+  await users.updateOne({ id: userId }, { $set: update, $unset: { age: '' } });
+  await addAuditLog('profile_updated', requester.id, 'user', user.id, {});
   const { password: omittedPassword, ...safeUser } = user;
   return res.json(safeUser);
 });
 
-app.get('/api/groups', (req, res) => {
-  const groups = loadGroups();
+app.get('/api/groups', async (req, res) => {
+  const groups = await getMongoDatabase().collection('groups').find({}, { projection: { _id: 0 } }).toArray();
   res.json(groups);
 });
 
@@ -407,25 +304,27 @@ app.delete('/api/groups/:groupId/members/:userId', async (req, res) => {
   const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const userId = toId(req.params.userId);
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const groups = getMongoDatabase().collection('groups');
+  const group = await groups.findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group) return res.status(404).json({ message: 'Group not found.' });
   if (!canManageGroup(group, requester)) return res.status(403).json({ message: 'Not allowed to manage this group.' });
   if ((group.adminIds || []).includes(userId) && group.adminIds.length <= 1) return res.status(400).json({ message: 'The final group admin cannot be removed.' });
   if (!(group.memberIds || []).includes(userId)) return res.status(404).json({ message: 'User is not a group member.' });
-  const revokedChannelIds = loadChannels().filter((channel) => channel.groupId === groupId && (channel.memberIds || []).includes(userId)).map((channel) => channel.id);
+  const channels = getMongoDatabase().collection('channels');
+  const affectedChannels = await channels.find({ groupId, memberIds: userId }, { projection: { id: 1 } }).toArray();
+  const revokedChannelIds = affectedChannels.map((channel) => channel.id);
   group.memberIds = group.memberIds.filter((id) => id !== userId);
   group.adminIds = (group.adminIds || []).filter((id) => id !== userId);
-  saveGroups(groups);
-  saveChannels(loadChannels().map((channel) => channel.groupId === groupId ? { ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== userId) } : channel));
+  await groups.updateOne({ id: groupId }, { $set: { memberIds: group.memberIds, adminIds: group.adminIds } });
+  await channels.updateMany({ groupId }, { $pull: { memberIds: userId } });
   for (const channelId of revokedChannelIds) chatIo?.revokeUserFromChannel(userId, groupId, channelId);
-  addAuditLog('group_member_removed_by_admin', requester.id, 'group', groupId, { userId });
+  await addAuditLog('group_member_removed_by_admin', requester.id, 'group', groupId, { userId });
   return res.json(group);
 });
 
-app.get('/api/groups/my/:userId', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/groups/my/:userId', async (req, res) => {
+  const requester = getRequester(req);
   const userId = toId(req.params.userId);
   if (!requester || requester.id !== userId) {
     return res.status(403).json({ message: 'Private group membership access required.' });
@@ -434,16 +333,14 @@ app.get('/api/groups/my/:userId', (req, res) => {
     return res.status(400).json({ message: 'Invalid userId.' });
   }
 
-  const groups = loadGroups().filter(
-    (group) => Array.isArray(group.memberIds) && group.memberIds.includes(userId)
-  );
+  const groups = await getMongoDatabase().collection('groups').find({ memberIds: userId }, { projection: { _id: 0 } }).toArray();
 
   return res.json(groups);
 });
 
-app.get('/api/groups/:groupId', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.get('/api/groups/:groupId', async (req, res) => {
+  const usersCollection = getMongoDatabase().collection('users');
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
 
   if (!requester) {
@@ -454,8 +351,8 @@ app.get('/api/groups/:groupId', (req, res) => {
     return res.status(400).json({ message: 'Invalid groupId.' });
   }
 
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const database = getMongoDatabase();
+  const group = await database.collection('groups').findOne({ id: groupId });
 
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
@@ -467,13 +364,13 @@ app.get('/api/groups/:groupId', (req, res) => {
     return res.status(403).json({ message: 'Group membership is required.' });
   }
 
-  const channels = loadChannels().filter((channel) => channel.groupId === group.id);
+  const channels = await database.collection('channels').find({ groupId: group.id }, { projection: { _id: 0 } }).toArray();
   const response = { ...group, channels, isGroupAdmin: isGroupAdmin(group, requester.id) };
 
   if (canManage || isMember) {
-    response.members = (group.memberIds || [])
-      .map((memberId) => {
-        const user = getUserById(users, memberId);
+    const members = await usersCollection.find({ id: { $in: group.memberIds || [] } }, { projection: { _id: 0, password: 0 } }).toArray();
+    response.members = members
+      .map((user) => {
         if (!user) {
           return null;
         }
@@ -483,7 +380,6 @@ app.get('/api/groups/:groupId', (req, res) => {
           email: user.email,
           firstName: user.firstName,
           lastName: user.lastName,
-          profileImageUrl: user.profileImageUrl,
           dateOfBirth: user.dateOfBirth,
           role: user.role,
           banned: user.banned,
@@ -494,16 +390,14 @@ app.get('/api/groups/:groupId', (req, res) => {
   }
 
   if (canManage) {
-    response.bannedUsers = (group.bannedUserIds || []).map((id) => getUserById(users, id)).filter(Boolean).map(({ password, ...user }) => user);
+    response.bannedUsers = await usersCollection.find({ id: { $in: group.bannedUserIds || [] } }, { projection: { _id: 0, password: 0 } }).toArray();
   }
 
   return res.json(response);
 });
 
-app.post('/api/groups/:groupId/join-request', (req, res) => {
-  const users = loadUsers();
-  const groups = loadGroups();
-  const requests = loadRequests();
+app.post('/api/groups/:groupId/join-request', async (req, res) => {
+  const database = getMongoDatabase();
   const groupId = toId(req.params.groupId);
   const userId = req.requester.id;
 
@@ -511,12 +405,12 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
     return res.status(400).json({ message: 'Invalid userId or groupId.' });
   }
 
-  const user = getUserById(users, userId);
+  const user = ensureDateOfBirth(await database.collection('users').findOne({ id: userId }));
   if (!user) {
     return res.status(404).json({ message: 'User not found.' });
   }
 
-  const group = groups.find((item) => item.id === groupId);
+  const group = await database.collection('groups').findOne({ id: groupId });
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
   }
@@ -529,13 +423,8 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
     return res.status(409).json({ message: 'User is already a group member.' });
   }
 
-  const duplicatePending = requests.find(
-    (item) =>
-      item.type === 'joinGroup' &&
-      item.groupId === groupId &&
-      item.requesterId === userId &&
-      item.status === 'pending'
-  );
+  const requests = database.collection('requests');
+  const duplicatePending = await requests.findOne({ type: 'joinGroup', groupId, requesterId: userId, status: 'pending' });
 
   if (duplicatePending) {
     return res.status(409).json({ message: 'A pending join request already exists.' });
@@ -543,7 +432,7 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
 
   if (getUserAge(user) < Number(group.minimumAge || 0)) {
     const rejectedRequest = {
-      id: nextId(requests),
+      id: await nextId('requests'),
       type: 'joinGroup',
       requesterId: userId,
       groupId,
@@ -553,9 +442,8 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
       reviewedAt: new Date().toISOString(),
     };
 
-    requests.push(rejectedRequest);
-    saveRequests(requests);
-    addAuditLog('join_request_rejected_age', userId, 'group', groupId, {
+    await requests.insertOne(rejectedRequest);
+    await addAuditLog('join_request_rejected_age', userId, 'group', groupId, {
       minimumAge: group.minimumAge,
       userAge: getUserAge(user),
     });
@@ -567,7 +455,7 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
   }
 
   const joinRequest = {
-    id: nextId(requests),
+    id: await nextId('requests'),
     type: 'joinGroup',
     requesterId: userId,
     groupId,
@@ -575,15 +463,14 @@ app.post('/api/groups/:groupId/join-request', (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
-  requests.push(joinRequest);
-  saveRequests(requests);
-  addAuditLog('join_request_created', userId, 'group', groupId, {});
+  await requests.insertOne(joinRequest);
+  await addAuditLog('join_request_created', userId, 'group', groupId, {});
 
   return res.status(201).json(joinRequest);
 });
 
-app.get('/api/requests/user/:userId', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/requests/user/:userId', async (req, res) => {
+  const requester = getRequester(req);
   const userId = toId(req.params.userId);
   if (!requester || requester.id !== userId) {
     return res.status(403).json({ message: 'Private request history access required.' });
@@ -592,64 +479,70 @@ app.get('/api/requests/user/:userId', (req, res) => {
     return res.status(400).json({ message: 'Invalid userId.' });
   }
 
-  const requests = loadRequests()
-    .filter((item) => item.requesterId === userId)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const requests = await getMongoDatabase().collection('requests')
+    .find({ requesterId: userId }, { projection: { _id: 0 } })
+    .sort({ createdAt: -1 })
+    .toArray();
 
   return res.json(requests);
 });
 
-app.get('/api/groups/:groupId/join-requests', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/groups/:groupId/join-requests', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  return res.json(loadRequests().filter((item) => item.type === 'joinGroup' && item.groupId === groupId && item.status === 'pending'));
+  const requests = await getMongoDatabase().collection('requests').find({ type: 'joinGroup', groupId, status: 'pending' }, { projection: { _id: 0 } }).toArray();
+  return res.json(requests);
 });
 
-app.post('/api/groups/:groupId/join-requests/:requestId/approve', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/groups/:groupId/join-requests/:requestId/approve', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const requestId = toId(req.params.requestId);
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const database = getMongoDatabase();
+  const groups = database.collection('groups');
+  const group = await groups.findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  const requests = loadRequests();
-  const joinRequest = requests.find((item) => item.id === requestId && item.type === 'joinGroup' && item.groupId === groupId && item.status === 'pending');
+  const requests = database.collection('requests');
+  const joinRequest = await requests.findOne({ id: requestId, type: 'joinGroup', groupId, status: 'pending' });
   if (!joinRequest) return res.status(404).json({ message: 'Pending join request not found.' });
   if ((group.bannedUserIds || []).includes(joinRequest.requesterId)) return res.status(403).json({ message: 'User is permanently banned from this group.' });
-  const user = loadUsers().find((item) => item.id === joinRequest.requesterId);
+  const user = ensureDateOfBirth(await database.collection('users').findOne({ id: joinRequest.requesterId }));
   if (!user || getUserAge(user) < Number(group.minimumAge || 0)) return res.status(403).json({ message: 'User does not meet the group age requirement.' });
   group.memberIds = [...new Set([...(group.memberIds || []), user.id])];
-  joinRequest.status = 'approved'; joinRequest.reviewedBy = requester.id; joinRequest.reviewedAt = new Date().toISOString();
-  saveGroups(groups); saveRequests(requests); addAuditLog('join_request_approved', requester.id, 'group', groupId, { userId: user.id, requestId });
+  const reviewedAt = new Date().toISOString();
+  await Promise.all([
+    groups.updateOne({ id: groupId }, { $set: { memberIds: group.memberIds } }),
+    requests.updateOne({ id: requestId }, { $set: { status: 'approved', reviewedBy: requester.id, reviewedAt } }),
+  ]);
+  await addAuditLog('join_request_approved', requester.id, 'group', groupId, { userId: user.id, requestId });
   return res.json({ message: 'Join request approved.' });
 });
 
-app.post('/api/groups/:groupId/join-requests/:requestId/reject', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/groups/:groupId/join-requests/:requestId/reject', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const requestId = toId(req.params.requestId);
   const reason = String(req.body.rejectionReason || '').trim();
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
   if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
-  const requests = loadRequests();
-  const joinRequest = requests.find((item) => item.id === requestId && item.type === 'joinGroup' && item.groupId === groupId && item.status === 'pending');
+  const requests = getMongoDatabase().collection('requests');
+  const joinRequest = await requests.findOne({ id: requestId, type: 'joinGroup', groupId, status: 'pending' });
   if (!joinRequest) return res.status(404).json({ message: 'Pending join request not found.' });
-  joinRequest.status = 'rejected'; joinRequest.rejectionReason = reason; joinRequest.reviewedBy = requester.id; joinRequest.reviewedAt = new Date().toISOString();
-  saveRequests(requests); addAuditLog('join_request_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
+  await requests.updateOne({ id: requestId }, { $set: { status: 'rejected', rejectionReason: reason, reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('join_request_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
   return res.json({ message: 'Join request rejected.' });
 });
 
-app.post('/api/requests/group', (req, res) => {
-  const users = loadUsers();
-  const requests = loadRequests();
+app.post('/api/requests/group', async (req, res) => {
+  const database = getMongoDatabase();
   const requesterId = req.requester.id;
-  const requester = getUserById(users, requesterId);
+  const requester = await database.collection('users').findOne({ id: requesterId });
 
   if (!requester) {
     return res.status(404).json({ message: 'Requesting user not found.' });
@@ -669,20 +562,15 @@ app.post('/api/requests/group', (req, res) => {
     return res.status(400).json({ message: 'Enter a valid group name, description, age and theme colour.' });
   }
 
-  const duplicatePending = requests.find(
-    (item) =>
-      item.type === 'createGroup' &&
-      item.requesterId === requesterId &&
-      item.status === 'pending' &&
-      item.proposedName?.toLowerCase() === proposedName.toLowerCase()
-  );
+  const requests = database.collection('requests');
+  const duplicatePending = await requests.findOne({ type: 'createGroup', requesterId, status: 'pending', proposedName: { $regex: `^${proposedName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
 
   if (duplicatePending) {
     return res.status(409).json({ message: 'A similar pending group request already exists.' });
   }
 
   const groupRequest = {
-    id: nextId(requests),
+    id: await nextId('requests'),
     type: 'createGroup',
     requesterId,
     proposedName,
@@ -694,18 +582,16 @@ app.post('/api/requests/group', (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
-  requests.push(groupRequest);
-  saveRequests(requests);
-  addAuditLog('group_request_created', requesterId, 'request', groupRequest.id, {
+  await requests.insertOne(groupRequest);
+  await addAuditLog('group_request_created', requesterId, 'request', groupRequest.id, {
     proposedName,
   });
 
   return res.status(201).json(groupRequest);
 });
 
-app.get('/api/admin/group-requests', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.get('/api/admin/group-requests', async (req, res) => {
+  const requester = getRequester(req);
 
   if (!requester) {
     return res.status(401).json({ message: 'Requester is required.' });
@@ -715,19 +601,16 @@ app.get('/api/admin/group-requests', (req, res) => {
     return res.status(403).json({ message: 'Super Admin access required.' });
   }
 
-  const pendingRequests = loadRequests().filter(
-    (item) => item.type === 'createGroup' && item.status === 'pending'
-  );
-
+  const pendingRequests = await getMongoDatabase().collection('requests').find({ type: 'createGroup', status: 'pending' }, { projection: { _id: 0 } }).toArray();
+  const pendingUsers = await getMongoDatabase().collection('users').find({ id: { $in: pendingRequests.map((request) => request.requesterId) } }, { projection: { _id: 0, password: 0 } }).toArray();
   return res.json(pendingRequests.map((request) => {
-    const user = getUserById(users, request.requesterId);
+    const user = getUserById(pendingUsers, request.requesterId);
     return { ...request, requesterName: user ? `${user.firstName} ${user.lastName}` : 'Unknown user', requesterEmail: user?.email || '' };
   }));
 });
 
-app.post('/api/admin/group-requests/:requestId/approve', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/admin/group-requests/:requestId/approve', async (req, res) => {
+  const requester = getRequester(req);
   const requestId = toId(req.params.requestId);
 
   if (!requester) {
@@ -742,9 +625,10 @@ app.post('/api/admin/group-requests/:requestId/approve', (req, res) => {
     return res.status(400).json({ message: 'Invalid requestId.' });
   }
 
-  const requests = loadRequests();
-  const groups = loadGroups();
-  const groupRequest = requests.find((item) => item.id === requestId);
+  const database = getMongoDatabase();
+  const requests = database.collection('requests');
+  const groups = database.collection('groups');
+  const groupRequest = await requests.findOne({ id: requestId });
 
   if (!groupRequest || groupRequest.type !== 'createGroup') {
     return res.status(404).json({ message: 'Group request not found.' });
@@ -754,20 +638,18 @@ app.post('/api/admin/group-requests/:requestId/approve', (req, res) => {
     return res.status(409).json({ message: 'Only pending requests can be approved.' });
   }
 
-  const targetUser = getUserById(users, groupRequest.requesterId);
+  const targetUser = await database.collection('users').findOne({ id: groupRequest.requesterId });
   if (!targetUser) {
     return res.status(400).json({ message: 'Requesting user no longer exists.' });
   }
 
-  const duplicateGroup = groups.find(
-    (group) => group.name.toLowerCase() === String(groupRequest.proposedName).toLowerCase()
-  );
+  const duplicateGroup = await groups.findOne({ name: { $regex: `^${String(groupRequest.proposedName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
   if (duplicateGroup) {
     return res.status(409).json({ message: 'A group with this name already exists.' });
   }
 
   const newGroup = {
-    id: nextId(groups),
+    id: await nextId('groups'),
     name: groupRequest.proposedName,
     description: groupRequest.description,
     minimumAge: Number(groupRequest.minimumAge),
@@ -778,14 +660,12 @@ app.post('/api/admin/group-requests/:requestId/approve', (req, res) => {
     bannedUserIds: [],
   };
 
-  groups.push(newGroup);
-  groupRequest.status = 'approved';
-  groupRequest.reviewedBy = requester.id;
-  groupRequest.reviewedAt = new Date().toISOString();
-
-  saveGroups(groups);
-  saveRequests(requests);
-  addAuditLog('group_request_approved', requester.id, 'group', newGroup.id, {
+  const reviewedAt = new Date().toISOString();
+  await Promise.all([
+    groups.insertOne(newGroup),
+    requests.updateOne({ id: requestId }, { $set: { status: 'approved', reviewedBy: requester.id, reviewedAt } }),
+  ]);
+  await addAuditLog('group_request_approved', requester.id, 'group', newGroup.id, {
     requestId,
     requesterId: groupRequest.requesterId,
   });
@@ -796,9 +676,8 @@ app.post('/api/admin/group-requests/:requestId/approve', (req, res) => {
   });
 });
 
-app.post('/api/admin/group-requests/:requestId/reject', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/admin/group-requests/:requestId/reject', async (req, res) => {
+  const requester = getRequester(req);
   const requestId = toId(req.params.requestId);
   const rejectionReason = String(req.body.rejectionReason || '').trim();
 
@@ -818,8 +697,8 @@ app.post('/api/admin/group-requests/:requestId/reject', (req, res) => {
     return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
   }
 
-  const requests = loadRequests();
-  const groupRequest = requests.find((item) => item.id === requestId);
+  const requests = getMongoDatabase().collection('requests');
+  const groupRequest = await requests.findOne({ id: requestId });
 
   if (!groupRequest || groupRequest.type !== 'createGroup') {
     return res.status(404).json({ message: 'Group request not found.' });
@@ -829,13 +708,8 @@ app.post('/api/admin/group-requests/:requestId/reject', (req, res) => {
     return res.status(409).json({ message: 'Only pending requests can be rejected.' });
   }
 
-  groupRequest.status = 'rejected';
-  groupRequest.rejectionReason = rejectionReason;
-  groupRequest.reviewedBy = requester.id;
-  groupRequest.reviewedAt = new Date().toISOString();
-
-  saveRequests(requests);
-  addAuditLog('group_request_rejected', requester.id, 'request', requestId, {
+  await requests.updateOne({ id: requestId }, { $set: { status: 'rejected', rejectionReason, reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('group_request_rejected', requester.id, 'request', requestId, {
     rejectionReason,
   });
 
@@ -843,8 +717,8 @@ app.post('/api/admin/group-requests/:requestId/reject', (req, res) => {
 });
 
 app.put('/api/groups/:groupId', async (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+  const database = getMongoDatabase();
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
 
   if (!requester) {
@@ -855,8 +729,8 @@ app.put('/api/groups/:groupId', async (req, res) => {
     return res.status(400).json({ message: 'Invalid groupId.' });
   }
 
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const groups = database.collection('groups');
+  const group = await groups.findOne({ id: groupId });
 
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
@@ -879,9 +753,10 @@ app.put('/api/groups/:groupId', async (req, res) => {
   }
 
   const previousMinimumAge = Number(group.minimumAge);
+  const groupMembers = await database.collection('users').find({ id: { $in: group.memberIds || [] } }).toArray();
   const removedMemberIds = updatedMinimumAge > previousMinimumAge
     ? (group.memberIds || []).filter((memberId) => {
-        const member = getUserById(users, memberId);
+        const member = ensureDateOfBirth(getUserById(groupMembers, memberId));
         return member && getUserAge(member) < updatedMinimumAge;
       })
     : [];
@@ -904,21 +779,25 @@ app.put('/api/groups/:groupId', async (req, res) => {
     group.adminIds = remainingAdminIds;
   }
 
-  const channels = loadChannels();
-  channels.forEach((channel) => {
-    if (channel.groupId === group.id && removedMemberIds.length > 0) {
-      channel.memberIds = (channel.memberIds || []).filter((memberId) => !removedMemberIds.includes(memberId));
-    }
-  });
-
-  saveGroups(groups);
-  saveChannels(channels);
+  const channelCollection = database.collection('channels');
+  if (removedMemberIds.length) {
+    await Promise.all(removedMemberIds.map((userId) => channelCollection.updateMany({ groupId: group.id }, { $pull: { memberIds: userId } })));
+  }
+  await groups.updateOne({ id: group.id }, { $set: {
+    name: group.name,
+    description: group.description,
+    themeColor: group.themeColor,
+    minimumAge: group.minimumAge,
+    memberIds: group.memberIds,
+    adminIds: group.adminIds,
+  } });
+  const channels = await channelCollection.find({ groupId: group.id }, { projection: { _id: 0 } }).toArray();
   for (const userId of removedMemberIds) {
     for (const channel of channels.filter((item) => item.groupId === group.id && !(item.memberIds || []).includes(userId))) {
       chatIo?.revokeUserFromChannel(userId, group.id, channel.id);
     }
   }
-  addAuditLog('group_updated', requester.id, 'group', group.id, {
+  await addAuditLog('group_updated', requester.id, 'group', group.id, {
     previousMinimumAge,
     updatedMinimumAge,
     removedMemberIds,
@@ -931,9 +810,8 @@ app.put('/api/groups/:groupId', async (req, res) => {
   });
 });
 
-app.post('/api/groups/:groupId/admins/:userId/promote', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/admins/:userId/promote', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const targetUserId = toId(req.params.userId);
 
@@ -945,8 +823,8 @@ app.post('/api/groups/:groupId/admins/:userId/promote', (req, res) => {
     return res.status(400).json({ message: 'Invalid groupId or userId.' });
   }
 
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const groups = getMongoDatabase().collection('groups');
+  const group = await groups.findOne({ id: groupId });
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
   }
@@ -965,17 +843,16 @@ app.post('/api/groups/:groupId/admins/:userId/promote', (req, res) => {
   }
 
   group.adminIds = [...(group.adminIds || []), targetUserId];
-  saveGroups(groups);
-  addAuditLog('group_admin_promoted', requester.id, 'group', group.id, {
+  await groups.updateOne({ id: groupId }, { $addToSet: { adminIds: targetUserId } });
+  await addAuditLog('group_admin_promoted', requester.id, 'group', group.id, {
     targetUserId,
   });
 
   return res.json({ message: 'User promoted to group admin.' });
 });
 
-app.post('/api/groups/:groupId/admins/:userId/demote', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/admins/:userId/demote', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const targetUserId = toId(req.params.userId);
 
@@ -987,8 +864,8 @@ app.post('/api/groups/:groupId/admins/:userId/demote', (req, res) => {
     return res.status(400).json({ message: 'Invalid groupId or userId.' });
   }
 
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const groups = getMongoDatabase().collection('groups');
+  const group = await groups.findOne({ id: groupId });
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
   }
@@ -1007,22 +884,22 @@ app.post('/api/groups/:groupId/admins/:userId/demote', (req, res) => {
   }
 
   group.adminIds = group.adminIds.filter((adminId) => adminId !== targetUserId);
-  saveGroups(groups);
-  addAuditLog('group_admin_demoted', requester.id, 'group', group.id, {
+  await groups.updateOne({ id: groupId }, { $pull: { adminIds: targetUserId } });
+  await addAuditLog('group_admin_demoted', requester.id, 'group', group.id, {
     targetUserId,
   });
 
   return res.json({ message: 'Group admin demoted.' });
 });
 
-app.get('/api/groups/:groupId/channels', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/groups/:groupId/channels', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   if (Number.isNaN(groupId)) {
     return res.status(400).json({ message: 'Invalid groupId.' });
   }
 
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
   }
@@ -1031,25 +908,29 @@ app.get('/api/groups/:groupId/channels', (req, res) => {
     return res.status(403).json({ message: 'Group membership is required.' });
   }
 
-  return res.json(loadChannels().filter((channel) => channel.groupId === groupId));
+  const channels = await getMongoDatabase().collection('channels').find({ groupId }, { projection: { _id: 0 } }).toArray();
+  return res.json(channels);
 });
 
-app.get('/api/groups/:groupId/channels/:channelId', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/groups/:groupId/channels/:channelId', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const channelId = toId(req.params.channelId);
-  const group = loadGroups().find((item) => item.id === groupId);
-  const channel = loadChannels().find((item) => item.id === channelId && item.groupId === groupId);
+  const database = getMongoDatabase();
+  const [group, channel] = await Promise.all([
+    database.collection('groups').findOne({ id: groupId }),
+    database.collection('channels').findOne({ id: channelId, groupId }),
+  ]);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !channel) return res.status(404).json({ message: 'Channel not found.' });
   if (!(group.memberIds || []).includes(requester.id) || (group.bannedUserIds || []).includes(requester.id)) return res.status(403).json({ message: 'Group membership is required.' });
-  const users = loadUsers().filter((user) => (channel.memberIds || []).includes(user.id)).map(({ password, ...user }) => ({ ...user, isGroupAdmin: (group.adminIds || []).includes(user.id) }));
+  const users = await database.collection('users').find({ id: { $in: channel.memberIds || [] } }, { projection: { _id: 0, password: 0 } }).toArray();
+  users.forEach((user) => { user.isGroupAdmin = (group.adminIds || []).includes(user.id); });
   return res.json({ ...channel, groupName: group.name, themeColor: group.themeColor, users });
 });
 
-app.post('/api/groups/:groupId/channel-requests', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/channel-requests', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const name = String(req.body.name || '').trim();
   const description = String(req.body.description || '').trim();
@@ -1061,8 +942,8 @@ app.post('/api/groups/:groupId/channel-requests', (req, res) => {
     return res.status(400).json({ message: 'Invalid groupId.' });
   }
 
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const database = getMongoDatabase();
+  const group = await database.collection('groups').findOne({ id: groupId });
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
   }
@@ -1073,76 +954,80 @@ app.post('/api/groups/:groupId/channel-requests', (req, res) => {
     return res.status(400).json({ message: 'Channel name and description are required and must be valid.' });
   }
 
-  const requests = loadRequests();
-  const channels = loadChannels();
-  if (channels.some((channel) => channel.groupId === groupId && channel.name.toLowerCase() === name.toLowerCase())) return res.status(409).json({ message: 'A channel with this name already exists.' });
-  if (requests.some((item) => item.type === 'createChannel' && item.groupId === groupId && item.proposedName.toLowerCase() === name.toLowerCase() && item.status === 'pending')) return res.status(409).json({ message: 'A pending channel request already exists.' });
-  const channelRequest = { id: nextId(requests), type: 'createChannel', requesterId: requester.id, groupId, proposedName: name, description, status: 'pending', createdAt: new Date().toISOString() };
-  requests.push(channelRequest);
-  saveRequests(requests);
-  addAuditLog('channel_request_created', requester.id, 'group', groupId, { proposedName: name });
+  const requests = database.collection('requests');
+  const namePattern = { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+  const [existingChannel, pendingRequest] = await Promise.all([
+    database.collection('channels').findOne({ groupId, name: namePattern }),
+    requests.findOne({ type: 'createChannel', groupId, proposedName: namePattern, status: 'pending' }),
+  ]);
+  if (existingChannel) return res.status(409).json({ message: 'A channel with this name already exists.' });
+  if (pendingRequest) return res.status(409).json({ message: 'A pending channel request already exists.' });
+  const channelRequest = { id: await nextId('requests'), type: 'createChannel', requesterId: requester.id, groupId, proposedName: name, description, status: 'pending', createdAt: new Date().toISOString() };
+  await requests.insertOne(channelRequest);
+  await addAuditLog('channel_request_created', requester.id, 'group', groupId, { proposedName: name });
   return res.status(201).json(channelRequest);
 });
 
-app.get('/api/groups/:groupId/channel-requests', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/groups/:groupId/channel-requests', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
-  const group = loadGroups().find((item) => item.id === groupId);
+  const database = getMongoDatabase();
+  const group = await database.collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group) return res.status(404).json({ message: 'Group not found.' });
   if (!isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  const pendingRequests = loadRequests().filter((item) => item.type === 'createChannel' && item.groupId === groupId && item.status === 'pending');
+  const pendingRequests = await database.collection('requests').find({ type: 'createChannel', groupId, status: 'pending' }, { projection: { _id: 0 } }).toArray();
+  const requestUsers = await database.collection('users').find({ id: { $in: pendingRequests.map((item) => item.requesterId) } }, { projection: { _id: 0, password: 0 } }).toArray();
   return res.json(pendingRequests.map((request) => {
-    const user = getUserById(loadUsers(), request.requesterId);
+    const user = getUserById(requestUsers, request.requesterId);
     return { ...request, requesterName: user ? `${user.firstName} ${user.lastName}` : 'Unknown user', requesterEmail: user?.email || '' };
   }));
 });
 
-app.post('/api/groups/:groupId/channel-requests/:requestId/approve', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/channel-requests/:requestId/approve', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const requestId = toId(req.params.requestId);
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const database = getMongoDatabase();
+  const groups = database.collection('groups');
+  const group = await groups.findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  const requests = loadRequests();
-  const channelRequest = requests.find((item) => item.id === requestId && item.type === 'createChannel' && item.groupId === groupId);
+  const requests = database.collection('requests');
+  const channelRequest = await requests.findOne({ id: requestId, type: 'createChannel', groupId });
   if (!channelRequest || channelRequest.status !== 'pending') return res.status(404).json({ message: 'Pending channel request not found.' });
   if (channelRequest.requesterId === requester.id) return res.status(403).json({ message: 'The requester cannot approve their own request.' });
-  const channels = loadChannels();
-  const channel = { id: nextId(channels), groupId, name: channelRequest.proposedName, description: channelRequest.description, memberIds: group.memberIds || [] };
-  channels.push(channel);
+  const channel = { id: await nextId('channels'), groupId, name: channelRequest.proposedName, description: channelRequest.description, memberIds: group.memberIds || [] };
   group.channelIds = [...new Set([...(group.channelIds || []), channel.id])];
-  channelRequest.status = 'approved';
-  channelRequest.reviewedBy = requester.id;
-  channelRequest.reviewedAt = new Date().toISOString();
-  saveChannels(channels); saveGroups(groups); saveRequests(requests);
-  addAuditLog('channel_request_approved', requester.id, 'channel', channel.id, { requestId });
+  const reviewedAt = new Date().toISOString();
+  await Promise.all([
+    database.collection('channels').insertOne(channel),
+    groups.updateOne({ id: groupId }, { $set: { channelIds: group.channelIds } }),
+    requests.updateOne({ id: requestId }, { $set: { status: 'approved', reviewedBy: requester.id, reviewedAt } }),
+  ]);
+  await addAuditLog('channel_request_approved', requester.id, 'channel', channel.id, { requestId });
   return res.json(channel);
 });
 
-app.post('/api/groups/:groupId/channel-requests/:requestId/reject', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/groups/:groupId/channel-requests/:requestId/reject', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const requestId = toId(req.params.requestId);
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   const reason = String(req.body.rejectionReason || '').trim();
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
   if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
-  const requests = loadRequests();
-  const channelRequest = requests.find((item) => item.id === requestId && item.type === 'createChannel' && item.groupId === groupId && item.status === 'pending');
+  const requests = getMongoDatabase().collection('requests');
+  const channelRequest = await requests.findOne({ id: requestId, type: 'createChannel', groupId, status: 'pending' });
   if (!channelRequest) return res.status(404).json({ message: 'Pending channel request not found.' });
-  channelRequest.status = 'rejected'; channelRequest.rejectionReason = reason; channelRequest.reviewedBy = requester.id; channelRequest.reviewedAt = new Date().toISOString();
-  saveRequests(requests); addAuditLog('channel_request_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
+  await requests.updateOne({ id: requestId }, { $set: { status: 'rejected', rejectionReason: reason, reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('channel_request_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
   return res.json({ message: 'Channel request rejected.' });
 });
 
-app.post('/api/groups/:groupId/channels', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/channels', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const name = String(req.body.name || '').trim();
   const description = String(req.body.description || '').trim();
@@ -1154,8 +1039,9 @@ app.post('/api/groups/:groupId/channels', (req, res) => {
     return res.status(400).json({ message: 'Invalid groupId.' });
   }
 
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const database = getMongoDatabase();
+  const groups = database.collection('groups');
+  const group = await groups.findOne({ id: groupId });
   if (!group) {
     return res.status(404).json({ message: 'Group not found.' });
   }
@@ -1168,23 +1054,24 @@ app.post('/api/groups/:groupId/channels', (req, res) => {
     return res.status(400).json({ message: 'Channel name and description are required and must be valid.' });
   }
 
-  const channels = loadChannels();
-  if (channels.some((channel) => channel.groupId === groupId && channel.name.toLowerCase() === name.toLowerCase())) {
+  const channels = database.collection('channels');
+  const namePattern = { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+  if (await channels.findOne({ groupId, name: namePattern })) {
     return res.status(409).json({ message: 'A channel with this name already exists.' });
   }
 
-  const channel = { id: nextId(channels), groupId, name, description, memberIds: group.memberIds || [] };
-  channels.push(channel);
+  const channel = { id: await nextId('channels'), groupId, name, description, memberIds: group.memberIds || [] };
   group.channelIds = [...new Set([...(group.channelIds || []), channel.id])];
-  saveChannels(channels);
-  saveGroups(groups);
-  addAuditLog('channel_created', requester.id, 'channel', channel.id, { groupId });
+  await Promise.all([
+    channels.insertOne(channel),
+    groups.updateOne({ id: groupId }, { $set: { channelIds: group.channelIds } }),
+  ]);
+  await addAuditLog('channel_created', requester.id, 'channel', channel.id, { groupId });
   return res.status(201).json(channel);
 });
 
-app.put('/api/groups/:groupId/channels/:channelId', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.put('/api/groups/:groupId/channels/:channelId', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const channelId = toId(req.params.channelId);
   if (!requester) {
@@ -1194,10 +1081,11 @@ app.put('/api/groups/:groupId/channels/:channelId', (req, res) => {
     return res.status(400).json({ message: 'Invalid groupId or channelId.' });
   }
 
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
-  const channels = loadChannels();
-  const channel = channels.find((item) => item.id === channelId && item.groupId === groupId);
+  const database = getMongoDatabase();
+  const [group, channel] = await Promise.all([
+    database.collection('groups').findOne({ id: groupId }),
+    database.collection('channels').findOne({ id: channelId, groupId }),
+  ]);
   if (!group || !channel) {
     return res.status(404).json({ message: 'Channel not found.' });
   }
@@ -1210,29 +1098,31 @@ app.put('/api/groups/:groupId/channels/:channelId', (req, res) => {
   if (!isValidText(name, 1, 80) || !isValidText(description, 1, 500)) {
     return res.status(400).json({ message: 'Channel name and description are required and must be valid.' });
   }
-  if (channels.some((item) => item.id !== channelId && item.groupId === groupId && item.name.toLowerCase() === name.toLowerCase())) {
+  const namePattern = { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+  if (await database.collection('channels').findOne({ id: { $ne: channelId }, groupId, name: namePattern })) {
     return res.status(409).json({ message: 'A channel with this name already exists.' });
   }
 
   channel.name = name;
   channel.description = description;
-  saveChannels(channels);
-  addAuditLog('channel_updated', requester.id, 'channel', channel.id, { groupId });
+  await database.collection('channels').updateOne({ id: channelId, groupId }, { $set: { name, description } });
+  await addAuditLog('channel_updated', requester.id, 'channel', channel.id, { groupId });
   return res.json(channel);
 });
 
 app.delete('/api/groups/:groupId/channels/:channelId', async (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const channelId = toId(req.params.channelId);
   if (!requester) {
     return res.status(401).json({ message: 'Requester is required.' });
   }
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
-  const channels = loadChannels();
-  const channel = channels.find((item) => item.id === channelId && item.groupId === groupId);
+  const database = getMongoDatabase();
+  const groups = database.collection('groups');
+  const [group, channel] = await Promise.all([
+    groups.findOne({ id: groupId }),
+    database.collection('channels').findOne({ id: channelId, groupId }),
+  ]);
   if (!group || !channel) {
     return res.status(404).json({ message: 'Channel not found.' });
   }
@@ -1241,34 +1131,34 @@ app.delete('/api/groups/:groupId/channels/:channelId', async (req, res) => {
   }
 
   const memberIds = channel.memberIds || [];
-  saveChannels(channels.filter((item) => item.id !== channelId));
+  await database.collection('channels').deleteOne({ id: channelId, groupId });
   group.channelIds = (group.channelIds || []).filter((id) => id !== channelId);
-  saveGroups(groups);
+  await groups.updateOne({ id: groupId }, { $set: { channelIds: group.channelIds } });
   for (const userId of memberIds) chatIo?.revokeUserFromChannel(userId, groupId, channelId);
-  addAuditLog('channel_deleted', requester.id, 'channel', channelId, { groupId });
+  await addAuditLog('channel_deleted', requester.id, 'channel', channelId, { groupId });
   return res.json({ message: 'Channel deleted.' });
 });
 
-app.post('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/channels/:channelId/members/:userId', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const channelId = toId(req.params.channelId);
   const userId = toId(req.params.userId);
   if (!requester) {
     return res.status(401).json({ message: 'Requester is required.' });
   }
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
-  const channels = loadChannels();
-  const channel = channels.find((item) => item.id === channelId && item.groupId === groupId);
+  const database = getMongoDatabase();
+  const [group, channel] = await Promise.all([
+    database.collection('groups').findOne({ id: groupId }),
+    database.collection('channels').findOne({ id: channelId, groupId }),
+  ]);
   if (!group || !channel) {
     return res.status(404).json({ message: 'Channel not found.' });
   }
   if (!canManageGroup(group, requester)) {
     return res.status(403).json({ message: 'Not allowed to manage this group.' });
   }
-  if (!Number.isInteger(userId) || !users.some((user) => user.id === userId)) {
+  if (!Number.isInteger(userId) || !await database.collection('users').findOne({ id: userId })) {
     return res.status(404).json({ message: 'User not found.' });
   }
   if (!(group.memberIds || []).includes(userId)) {
@@ -1279,24 +1169,24 @@ app.post('/api/groups/:groupId/channels/:channelId/members/:userId', (req, res) 
   }
 
   channel.memberIds = [...(channel.memberIds || []), userId];
-  saveChannels(channels);
-  addAuditLog('channel_member_added', requester.id, 'channel', channelId, { userId, groupId });
+  await database.collection('channels').updateOne({ id: channelId, groupId }, { $addToSet: { memberIds: userId } });
+  await addAuditLog('channel_member_added', requester.id, 'channel', channelId, { userId, groupId });
   return res.json(channel);
 });
 
 app.delete('/api/groups/:groupId/channels/:channelId/members/:userId', async (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const channelId = toId(req.params.channelId);
   const userId = toId(req.params.userId);
   if (!requester) {
     return res.status(401).json({ message: 'Requester is required.' });
   }
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
-  const channels = loadChannels();
-  const channel = channels.find((item) => item.id === channelId && item.groupId === groupId);
+  const database = getMongoDatabase();
+  const [group, channel] = await Promise.all([
+    database.collection('groups').findOne({ id: groupId }),
+    database.collection('channels').findOne({ id: channelId, groupId }),
+  ]);
   if (!group || !channel) {
     return res.status(404).json({ message: 'Channel not found.' });
   }
@@ -1308,171 +1198,176 @@ app.delete('/api/groups/:groupId/channels/:channelId/members/:userId', async (re
   }
 
   channel.memberIds = channel.memberIds.filter((id) => id !== userId);
-  saveChannels(channels);
+  await database.collection('channels').updateOne({ id: channelId, groupId }, { $pull: { memberIds: userId } });
   chatIo?.revokeUserFromChannel(userId, groupId, channelId);
-  addAuditLog('channel_member_removed', requester.id, 'channel', channelId, { userId, groupId });
+  await addAuditLog('channel_member_removed', requester.id, 'channel', channelId, { userId, groupId });
   return res.json(channel);
 });
 
-app.post('/api/groups/:groupId/ban-requests', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/ban-requests', async (req, res) => {
+  const database = getMongoDatabase();
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const targetUserId = toId(req.body.targetUserId);
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const group = await database.collection('groups').findOne({ id: groupId });
 
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group) return res.status(404).json({ message: 'Group not found.' });
-  if (!Number.isInteger(targetUserId) || !users.some((user) => user.id === targetUserId)) return res.status(404).json({ message: 'Target user not found.' });
+  if (!Number.isInteger(targetUserId) || !await database.collection('users').findOne({ id: targetUserId })) return res.status(404).json({ message: 'Target user not found.' });
   if (!(group.memberIds || []).includes(requester.id)) return res.status(403).json({ message: 'Only group members can submit ban requests.' });
   if (targetUserId === requester.id || !(group.memberIds || []).includes(targetUserId)) return res.status(400).json({ message: 'Target user must be another group member.' });
   if ((group.adminIds || []).includes(targetUserId)) return res.status(400).json({ message: 'A group admin cannot be reported for a group ban.' });
   const reason = String(req.body.reason || '').trim();
   if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A reason between 1 and 500 characters is required.' });
-  const requests = loadRequests();
-  if (requests.some((item) => item.type === 'banMember' && item.groupId === groupId && item.targetUserId === targetUserId && item.status === 'pending')) return res.status(409).json({ message: 'A pending ban request already exists.' });
-  const banRequest = { id: nextId(requests), type: 'banMember', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
-  requests.push(banRequest);
-  saveRequests(requests);
-  addAuditLog('group_ban_requested', requester.id, 'group', groupId, { targetUserId });
+  const requests = database.collection('requests');
+  if (await requests.findOne({ type: 'banMember', groupId, targetUserId, status: 'pending' })) return res.status(409).json({ message: 'A pending ban request already exists.' });
+  const banRequest = { id: await nextId('requests'), type: 'banMember', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
+  await requests.insertOne(banRequest);
+  await addAuditLog('group_ban_requested', requester.id, 'group', groupId, { targetUserId });
   return res.status(201).json(banRequest);
 });
 
-app.get('/api/groups/:groupId/ban-requests', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/groups/:groupId/ban-requests', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  return res.json(loadRequests().filter((item) => item.type === 'banMember' && item.groupId === groupId && item.status === 'pending'));
+  const requests = await getMongoDatabase().collection('requests').find({ type: 'banMember', groupId, status: 'pending' }, { projection: { _id: 0 } }).toArray();
+  return res.json(requests);
 });
 
 app.post('/api/groups/:groupId/ban-requests/:requestId/approve', async (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+  const database = getMongoDatabase();
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const requestId = toId(req.params.requestId);
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const groups = database.collection('groups');
+  const group = await groups.findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  const requests = loadRequests();
-  const banRequest = requests.find((item) => item.id === requestId && item.type === 'banMember' && item.groupId === groupId && item.status === 'pending');
+  const requests = database.collection('requests');
+  const banRequest = await requests.findOne({ id: requestId, type: 'banMember', groupId, status: 'pending' });
   if (!banRequest) return res.status(404).json({ message: 'Pending ban request not found.' });
   if (banRequest.requesterId === requester.id) return res.status(403).json({ message: 'The reporter cannot approve their own request.' });
   if ((group.adminIds || []).includes(banRequest.targetUserId)) return res.status(400).json({ message: 'A group admin cannot be banned.' });
-  const revokedChannelIds = loadChannels().filter((channel) => channel.groupId === groupId && (channel.memberIds || []).includes(banRequest.targetUserId)).map((channel) => channel.id);
+  const channels = database.collection('channels');
+  const affectedChannels = await channels.find({ groupId, memberIds: banRequest.targetUserId }, { projection: { id: 1 } }).toArray();
+  const revokedChannelIds = affectedChannels.map((channel) => channel.id);
   group.memberIds = (group.memberIds || []).filter((id) => id !== banRequest.targetUserId);
   group.adminIds = (group.adminIds || []).filter((id) => id !== banRequest.targetUserId);
   group.bannedUserIds = [...new Set([...(group.bannedUserIds || []), banRequest.targetUserId])];
-  const channels = loadChannels().map((channel) => channel.groupId === groupId ? { ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== banRequest.targetUserId) } : channel);
-  banRequest.status = 'approved'; banRequest.reviewedBy = requester.id; banRequest.reviewedAt = new Date().toISOString();
-  saveGroups(groups); saveChannels(channels); saveRequests(requests);
+  const reviewedAt = new Date().toISOString();
+  await Promise.all([
+    groups.updateOne({ id: groupId }, { $set: { memberIds: group.memberIds, adminIds: group.adminIds, bannedUserIds: group.bannedUserIds } }),
+    channels.updateMany({ groupId }, { $pull: { memberIds: banRequest.targetUserId } }),
+    requests.updateOne({ id: requestId }, { $set: { status: 'approved', reviewedBy: requester.id, reviewedAt } }),
+  ]);
   for (const channelId of revokedChannelIds) chatIo?.revokeUserFromChannel(banRequest.targetUserId, groupId, channelId);
-  addAuditLog('group_member_banned', requester.id, 'group', groupId, { userId: banRequest.targetUserId, requestId });
+  await addAuditLog('group_member_banned', requester.id, 'group', groupId, { userId: banRequest.targetUserId, requestId });
   return res.json({ message: 'User permanently banned from group.' });
 });
 
-app.post('/api/groups/:groupId/ban-requests/:requestId/reject', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/groups/:groupId/ban-requests/:requestId/reject', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const requestId = toId(req.params.requestId);
   const reason = String(req.body.rejectionReason || '').trim();
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
   if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
-  const requests = loadRequests();
-  const banRequest = requests.find((item) => item.id === requestId && item.type === 'banMember' && item.groupId === groupId && item.status === 'pending');
+  const requests = getMongoDatabase().collection('requests');
+  const banRequest = await requests.findOne({ id: requestId, type: 'banMember', groupId, status: 'pending' });
   if (!banRequest) return res.status(404).json({ message: 'Pending ban request not found.' });
-  banRequest.status = 'rejected'; banRequest.rejectionReason = reason; banRequest.reviewedBy = requester.id; banRequest.reviewedAt = new Date().toISOString();
-  saveRequests(requests);
-  addAuditLog('group_ban_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
+  await requests.updateOne({ id: requestId }, { $set: { status: 'rejected', rejectionReason: reason, reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('group_ban_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
   return res.json({ message: 'Ban request rejected.' });
 });
 
-app.post('/api/groups/:groupId/reports', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/reports', async (req, res) => {
+  const database = getMongoDatabase();
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const targetUserId = toId(req.body.targetUserId);
   const reason = String(req.body.reason || '').trim();
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupId);
+  const group = await database.collection('groups').findOne({ id: groupId });
 
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group) return res.status(404).json({ message: 'Group not found.' });
-  if (!Number.isInteger(targetUserId) || !users.some((user) => user.id === targetUserId)) return res.status(404).json({ message: 'Target user not found.' });
+  if (!Number.isInteger(targetUserId) || !await database.collection('users').findOne({ id: targetUserId })) return res.status(404).json({ message: 'Target user not found.' });
   if (!(group.memberIds || []).includes(requester.id)) return res.status(403).json({ message: 'Only group members can submit reports.' });
   if (targetUserId === requester.id || !(group.memberIds || []).includes(targetUserId)) return res.status(400).json({ message: 'Target user must be another group member.' });
   if ((group.adminIds || []).includes(targetUserId)) return res.status(400).json({ message: 'A group admin cannot be reported for group moderation.' });
   if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A reason between 1 and 500 characters is required.' });
 
-  const requests = loadRequests();
-  if (requests.some((item) => item.type === 'userReport' && item.targetUserId === targetUserId && item.groupId === groupId && item.status === 'pending')) {
+  const requests = database.collection('requests');
+  if (await requests.findOne({ type: 'userReport', targetUserId, groupId, status: 'pending' })) {
     return res.status(409).json({ message: 'A pending report already exists for this user in this group.' });
   }
-  const report = { id: nextId(requests), type: 'userReport', scope: 'groupModeration', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
-  requests.push(report);
-  saveRequests(requests);
-  addAuditLog('user_reported', requester.id, 'user', targetUserId, { groupId, reason });
+  const report = { id: await nextId('requests'), type: 'userReport', scope: 'groupModeration', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
+  await requests.insertOne(report);
+  await addAuditLog('user_reported', requester.id, 'user', targetUserId, { groupId, reason });
   return res.status(201).json(report);
 });
 
-app.get('/api/groups/:groupId/reports', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/groups/:groupId/reports', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  return res.json(loadRequests().filter((item) => item.type === 'userReport' && item.groupId === groupId && item.status === 'pending'));
+  const reports = await getMongoDatabase().collection('requests').find({ type: 'userReport', groupId, status: 'pending' }, { projection: { _id: 0 } }).toArray();
+  return res.json(reports);
 });
 
-app.post('/api/groups/:groupId/reports/:requestId/approve', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/groups/:groupId/reports/:requestId/approve', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const requestId = toId(req.params.requestId);
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  const requests = loadRequests();
-  const report = requests.find((item) => item.id === requestId && item.type === 'userReport' && item.groupId === groupId && item.status === 'pending');
+  const requests = getMongoDatabase().collection('requests');
+  const report = await requests.findOne({ id: requestId, type: 'userReport', groupId, status: 'pending' });
   if (!report) return res.status(404).json({ message: 'Pending report not found.' });
-  report.status = 'approved'; report.reviewedBy = requester.id; report.reviewedAt = new Date().toISOString();
-  saveRequests(requests);
-  addAuditLog('group_report_approved', requester.id, 'request', requestId, { targetUserId: report.targetUserId });
+  await requests.updateOne({ id: requestId }, { $set: { status: 'approved', reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('group_report_approved', requester.id, 'request', requestId, { targetUserId: report.targetUserId });
   return res.json({ message: 'Report approved.' });
 });
 
-app.post('/api/groups/:groupId/reports/:requestId/reject', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/groups/:groupId/reports/:requestId/reject', async (req, res) => {
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const requestId = toId(req.params.requestId);
   const reason = String(req.body.rejectionReason || '').trim();
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await getMongoDatabase().collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
   if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
-  const requests = loadRequests();
-  const report = requests.find((item) => item.id === requestId && item.type === 'userReport' && item.groupId === groupId && item.status === 'pending');
+  const requests = getMongoDatabase().collection('requests');
+  const report = await requests.findOne({ id: requestId, type: 'userReport', groupId, status: 'pending' });
   if (!report) return res.status(404).json({ message: 'Pending report not found.' });
-  report.status = 'rejected'; report.rejectionReason = reason; report.reviewedBy = requester.id; report.reviewedAt = new Date().toISOString();
-  saveRequests(requests);
-  addAuditLog('group_report_rejected', requester.id, 'request', requestId, { targetUserId: report.targetUserId, rejectionReason: reason });
+  await requests.updateOne({ id: requestId }, { $set: { status: 'rejected', rejectionReason: reason, reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('group_report_rejected', requester.id, 'request', requestId, { targetUserId: report.targetUserId, rejectionReason: reason });
   return res.json({ message: 'Report rejected.' });
 });
 
-app.get('/api/admin/user-reports', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/admin/user-reports', async (req, res) => {
+  const requester = getRequester(req);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  const users = loadUsers();
-  const groups = loadGroups();
-  return res.json(loadRequests().filter((item) => item.type === 'userReport' && item.status === 'pending' && item.scope !== 'groupModeration').map((report) => {
+  const database = getMongoDatabase();
+  const reports = await database.collection('requests').find({ type: 'userReport', status: 'pending', scope: { $ne: 'groupModeration' } }, { projection: { _id: 0 } }).toArray();
+  const userIds = [...new Set(reports.flatMap((report) => [report.targetUserId, report.requesterId]))];
+  const [users, groups] = await Promise.all([
+    database.collection('users').find({ id: { $in: userIds } }, { projection: { _id: 0, password: 0 } }).toArray(),
+    database.collection('groups').find({ id: { $in: reports.map((report) => report.groupId) } }, { projection: { _id: 0 } }).toArray(),
+  ]);
+  return res.json(reports.map((report) => {
     const reportedUser = getUserById(users, report.targetUserId);
     const reportedBy = getUserById(users, report.requesterId);
-    const group = groups.find((item) => item.id === report.groupId);
+    const group = getUserById(groups, report.groupId);
     return {
       ...report,
       reportedUserName: reportedUser ? `${reportedUser.firstName} ${reportedUser.lastName}` : `User #${report.targetUserId}`,
@@ -1482,159 +1377,169 @@ app.get('/api/admin/user-reports', (req, res) => {
   }));
 });
 
-app.post('/api/admin/user-reports/:requestId/review', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/admin/user-reports/:requestId/review', async (req, res) => {
+  const requester = getRequester(req);
   const requestId = toId(req.params.requestId);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  const requests = loadRequests();
-  const report = requests.find((item) => item.id === requestId && item.type === 'userReport' && item.status === 'pending' && item.scope !== 'groupModeration');
+  const requests = getMongoDatabase().collection('requests');
+  const report = await requests.findOne({ id: requestId, type: 'userReport', status: 'pending', scope: { $ne: 'groupModeration' } });
   if (!report) return res.status(404).json({ message: 'Pending report not found.' });
-  report.status = 'reviewed';
-  report.reviewedBy = requester.id;
-  report.reviewedAt = new Date().toISOString();
-  saveRequests(requests);
-  addAuditLog('user_report_reviewed', requester.id, 'user', report.targetUserId, { requestId });
+  await requests.updateOne({ id: requestId }, { $set: { status: 'reviewed', reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('user_report_reviewed', requester.id, 'user', report.targetUserId, { requestId });
   return res.json({ message: 'Report marked as reviewed.' });
 });
 
-app.post('/api/groups/:groupId/delete-user-requests', (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+app.post('/api/groups/:groupId/delete-user-requests', async (req, res) => {
+  const database = getMongoDatabase();
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
   const targetUserId = toId(req.body.targetUserId);
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await database.collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  const targetUser = users.find((user) => user.id === targetUserId);
+  const targetUser = await database.collection('users').findOne({ id: targetUserId });
   if (!targetUser) return res.status(404).json({ message: 'Target user not found.' });
   if (targetUser.role === 'superAdmin') return res.status(400).json({ message: 'The Super Admin account cannot be deleted.' });
   if (targetUserId === requester.id) return res.status(400).json({ message: 'You cannot request your own account deletion.' });
   if ((group.adminIds || []).includes(targetUserId) && group.adminIds.length < 2) return res.status(400).json({ message: 'Assign another group admin before requesting this deletion.' });
-  const requests = loadRequests();
-  if (requests.some((item) => item.type === 'deleteUser' && item.targetUserId === targetUserId && item.status === 'pending')) return res.status(409).json({ message: 'A pending deletion request already exists.' });
+  const requests = database.collection('requests');
+  if (await requests.findOne({ type: 'deleteUser', targetUserId, status: 'pending' })) return res.status(409).json({ message: 'A pending deletion request already exists.' });
   const reason = String(req.body.reason || '').trim();
   if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A reason between 1 and 500 characters is required.' });
-  const deletionRequest = { id: nextId(requests), type: 'deleteUser', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
-  requests.push(deletionRequest); saveRequests(requests);
-  addAuditLog('user_deletion_requested', requester.id, 'user', targetUserId, { groupId });
+  const deletionRequest = { id: await nextId('requests'), type: 'deleteUser', requesterId: requester.id, targetUserId, groupId, reason, status: 'pending', createdAt: new Date().toISOString() };
+  await requests.insertOne(deletionRequest);
+  await addAuditLog('user_deletion_requested', requester.id, 'user', targetUserId, { groupId });
   return res.status(201).json(deletionRequest);
 });
 
-app.get('/api/admin/delete-user-requests', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/admin/delete-user-requests', async (req, res) => {
+  const requester = getRequester(req);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  return res.json(loadRequests().filter((item) => item.type === 'deleteUser' && item.status === 'pending'));
+  const requests = await getMongoDatabase().collection('requests').find({ type: 'deleteUser', status: 'pending' }, { projection: { _id: 0 } }).toArray();
+  return res.json(requests);
 });
 
 app.post('/api/admin/delete-user-requests/:requestId/approve', async (req, res) => {
-  const users = loadUsers();
-  const requester = getRequester(req, users);
+  const database = getMongoDatabase();
+  const requester = getRequester(req);
   const requestId = toId(req.params.requestId);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  const requests = loadRequests();
-  const deletionRequest = requests.find((item) => item.id === requestId && item.type === 'deleteUser' && item.status === 'pending');
+  const requests = database.collection('requests');
+  const deletionRequest = await requests.findOne({ id: requestId, type: 'deleteUser', status: 'pending' });
   if (!deletionRequest) return res.status(404).json({ message: 'Pending deletion request not found.' });
-  const target = users.find((user) => user.id === deletionRequest.targetUserId);
+  const target = await database.collection('users').findOne({ id: deletionRequest.targetUserId });
   if (!target) return res.status(404).json({ message: 'Target user not found.' });
   if (target.role === 'superAdmin') return res.status(400).json({ message: 'The Super Admin account cannot be deleted.' });
-  const groups = loadGroups();
+  const groups = await database.collection('groups').find({}, { projection: { _id: 0 } }).toArray();
   if (groups.some((group) => (group.adminIds || []).length === 1 && group.adminIds[0] === target.id)) return res.status(400).json({ message: 'Assign another admin before deleting this user.' });
-  const revokedMemberships = loadChannels().filter((channel) => (channel.memberIds || []).includes(target.id)).map((channel) => ({ groupId: channel.groupId, channelId: channel.id }));
-  const data = readDataStore();
-  data.users = users.filter((user) => user.id !== target.id);
-  data.bannedEmails = [...new Set([...data.bannedEmails, target.email.toLowerCase()])];
-  data.groups = groups.map((group) => ({ ...group, memberIds: (group.memberIds || []).filter((id) => id !== target.id), adminIds: (group.adminIds || []).filter((id) => id !== target.id) }));
-  data.channels = data.channels.map((channel) => ({ ...channel, memberIds: (channel.memberIds || []).filter((id) => id !== target.id) }));
-  deletionRequest.status = 'approved'; deletionRequest.reviewedBy = requester.id; deletionRequest.reviewedAt = new Date().toISOString();
-  writeDataStore(data); saveRequests(requests);
+  const channels = database.collection('channels');
+  const revokedMemberships = await channels.find({ memberIds: target.id }, { projection: { groupId: 1, id: 1 } }).toArray();
+  const reviewedAt = new Date().toISOString();
+  await Promise.all([
+    database.collection('users').deleteOne({ id: target.id }),
+    database.collection('bannedEmails').updateOne({ email: target.email.toLowerCase() }, { $setOnInsert: { email: target.email.toLowerCase() } }, { upsert: true }),
+    database.collection('groups').updateMany({}, { $pull: { memberIds: target.id, adminIds: target.id } }),
+    channels.updateMany({}, { $pull: { memberIds: target.id } }),
+    requests.updateOne({ id: requestId }, { $set: { status: 'approved', reviewedBy: requester.id, reviewedAt } }),
+  ]);
   for (const membership of revokedMemberships) chatIo?.revokeUserFromChannel(target.id, membership.groupId, membership.channelId);
-  addAuditLog('user_permanently_deleted', requester.id, 'user', target.id, { email: target.email });
+  await addAuditLog('user_permanently_deleted', requester.id, 'user', target.id, { email: target.email });
   return res.json({ message: 'User permanently deleted and email blocked.' });
 });
 
-app.post('/api/admin/delete-user-requests/:requestId/reject', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/admin/delete-user-requests/:requestId/reject', async (req, res) => {
+  const requester = getRequester(req);
   const requestId = toId(req.params.requestId);
   const reason = String(req.body.rejectionReason || '').trim();
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
   if (!isValidText(reason, 1, 500)) return res.status(400).json({ message: 'A rejection reason between 1 and 500 characters is required.' });
-  const requests = loadRequests();
-  const deletionRequest = requests.find((item) => item.id === requestId && item.type === 'deleteUser' && item.status === 'pending');
+  const requests = getMongoDatabase().collection('requests');
+  const deletionRequest = await requests.findOne({ id: requestId, type: 'deleteUser', status: 'pending' });
   if (!deletionRequest) return res.status(404).json({ message: 'Pending deletion request not found.' });
-  deletionRequest.status = 'rejected'; deletionRequest.rejectionReason = reason; deletionRequest.reviewedBy = requester.id; deletionRequest.reviewedAt = new Date().toISOString();
-  saveRequests(requests);
-  addAuditLog('user_deletion_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
+  await requests.updateOne({ id: requestId }, { $set: { status: 'rejected', rejectionReason: reason, reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('user_deletion_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
   return res.json({ message: 'Account deletion request rejected.' });
 });
 
-app.post('/api/groups/:groupId/delete-requests', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/groups/:groupId/delete-requests', async (req, res) => {
+  const database = getMongoDatabase();
+  const requester = getRequester(req);
   const groupId = toId(req.params.groupId);
-  const group = loadGroups().find((item) => item.id === groupId);
+  const group = await database.collection('groups').findOne({ id: groupId });
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (!group || !isGroupAdmin(group, requester.id)) return res.status(403).json({ message: 'Group admin access required.' });
-  const requests = loadRequests();
-  if (requests.some((item) => item.type === 'deleteGroup' && item.groupId === groupId && item.status === 'pending')) return res.status(409).json({ message: 'A pending group deletion request already exists.' });
-  const deletionRequest = { id: nextId(requests), type: 'deleteGroup', requesterId: requester.id, groupId, message: String(req.body.message || '').trim(), status: 'pending', createdAt: new Date().toISOString() };
-  requests.push(deletionRequest); saveRequests(requests);
-  addAuditLog('group_deletion_requested', requester.id, 'group', groupId, {});
+  const requests = database.collection('requests');
+  if (await requests.findOne({ type: 'deleteGroup', groupId, status: 'pending' })) return res.status(409).json({ message: 'A pending group deletion request already exists.' });
+  const deletionRequest = { id: await nextId('requests'), type: 'deleteGroup', requesterId: requester.id, groupId, message: String(req.body.message || '').trim(), status: 'pending', createdAt: new Date().toISOString() };
+  await requests.insertOne(deletionRequest);
+  await addAuditLog('group_deletion_requested', requester.id, 'group', groupId, {});
   return res.status(201).json(deletionRequest);
 });
 
-app.get('/api/admin/delete-group-requests', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/admin/delete-group-requests', async (req, res) => {
+  const requester = getRequester(req);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  return res.json(loadRequests().filter((item) => item.type === 'deleteGroup' && item.status === 'pending'));
+  const requests = await getMongoDatabase().collection('requests').find({ type: 'deleteGroup', status: 'pending' }, { projection: { _id: 0 } }).toArray();
+  return res.json(requests);
 });
 
 app.post('/api/admin/delete-group-requests/:requestId/approve', async (req, res) => {
-  const requester = getRequester(req, loadUsers());
+  const requester = getRequester(req);
   const requestId = toId(req.params.requestId);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  const requests = loadRequests();
-  const groupRequest = requests.find((item) => item.id === requestId && item.type === 'deleteGroup' && item.status === 'pending');
+  const database = getMongoDatabase();
+  const requests = database.collection('requests');
+  const groupRequest = await requests.findOne({ id: requestId, type: 'deleteGroup', status: 'pending' });
   if (!groupRequest) return res.status(404).json({ message: 'Pending group deletion request not found.' });
-  const groups = loadGroups();
-  const group = groups.find((item) => item.id === groupRequest.groupId);
+  const groups = database.collection('groups');
+  const group = await groups.findOne({ id: groupRequest.groupId });
   if (!group) return res.status(404).json({ message: 'Group not found.' });
-  const revokedMemberships = loadChannels().filter((channel) => channel.groupId === group.id).flatMap((channel) => (channel.memberIds || []).map((userId) => ({ userId, channelId: channel.id })));
-  const channels = loadChannels().filter((channel) => channel.groupId !== group.id);
-  groupRequest.status = 'approved'; groupRequest.reviewedBy = requester.id; groupRequest.reviewedAt = new Date().toISOString();
-  saveGroups(groups.filter((item) => item.id !== group.id)); saveChannels(channels); saveRequests(requests);
+  const channels = database.collection('channels');
+  const groupChannels = await channels.find({ groupId: group.id }, { projection: { id: 1, memberIds: 1 } }).toArray();
+  const revokedMemberships = groupChannels.flatMap((channel) => (channel.memberIds || []).map((userId) => ({ userId, channelId: channel.id })));
+  await Promise.all([
+    groups.deleteOne({ id: group.id }),
+    channels.deleteMany({ groupId: group.id }),
+    requests.updateOne({ id: requestId }, { $set: { status: 'approved', reviewedBy: requester.id, reviewedAt: new Date().toISOString() } }),
+  ]);
   for (const membership of revokedMemberships) chatIo?.revokeUserFromChannel(membership.userId, group.id, membership.channelId);
-  addAuditLog('group_deleted', requester.id, 'group', group.id, { requestId });
+  await addAuditLog('group_deleted', requester.id, 'group', group.id, { requestId });
   return res.json({ message: 'Group deleted.' });
 });
 
-app.post('/api/admin/delete-group-requests/:requestId/reject', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.post('/api/admin/delete-group-requests/:requestId/reject', async (req, res) => {
+  const requester = getRequester(req);
   const requestId = toId(req.params.requestId);
   const reason = String(req.body.rejectionReason || '').trim();
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
   if (!reason) return res.status(400).json({ message: 'A rejection reason is required.' });
-  const requests = loadRequests();
-  const groupRequest = requests.find((item) => item.id === requestId && item.type === 'deleteGroup' && item.status === 'pending');
+  const requests = getMongoDatabase().collection('requests');
+  const groupRequest = await requests.findOne({ id: requestId, type: 'deleteGroup', status: 'pending' });
   if (!groupRequest) return res.status(404).json({ message: 'Pending group deletion request not found.' });
-  groupRequest.status = 'rejected'; groupRequest.rejectionReason = reason; groupRequest.reviewedBy = requester.id; groupRequest.reviewedAt = new Date().toISOString();
-  saveRequests(requests); addAuditLog('group_deletion_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
+  await requests.updateOne({ id: requestId }, { $set: { status: 'rejected', rejectionReason: reason, reviewedBy: requester.id, reviewedAt: new Date().toISOString() } });
+  await addAuditLog('group_deletion_rejected', requester.id, 'request', requestId, { rejectionReason: reason });
   return res.json({ message: 'Group deletion rejected.' });
 });
 
-app.get('/api/admin/users', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/admin/users', async (req, res) => {
+  const requester = getRequester(req);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  const groups = loadGroups();
-  const channels = loadChannels();
+  const database = getMongoDatabase();
+  const [users, groups, channels] = await Promise.all([
+    database.collection('users').find({}, { projection: { _id: 0, password: 0 } }).toArray(),
+    database.collection('groups').find({}, { projection: { _id: 0 } }).toArray(),
+    database.collection('channels').find({}, { projection: { _id: 0 } }).toArray(),
+  ]);
   const groupBannedUserIds = new Set(groups.flatMap((group) => group.bannedUserIds || []));
-  return res.json(loadUsers().map(({ password, ...user }) => ({
+  return res.json(users.map((user) => ({
     ...user,
     groupBanned: groupBannedUserIds.has(user.id),
     groupIds: groups.filter((group) => (group.memberIds || []).includes(user.id)).map((group) => group.id),
@@ -1645,18 +1550,20 @@ app.get('/api/admin/users', (req, res) => {
   })));
 });
 
-app.get('/api/admin/audit-logs', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/admin/audit-logs', async (req, res) => {
+  const requester = getRequester(req);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  return res.json(loadAuditLogs().sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+  const logs = await getMongoDatabase().collection('auditLogs').find({}, { projection: { _id: 0 } }).toArray();
+  return res.json(logs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
 });
 
-app.get('/api/admin/banned-emails', (req, res) => {
-  const requester = getRequester(req, loadUsers());
+app.get('/api/admin/banned-emails', async (req, res) => {
+  const requester = getRequester(req);
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
   if (requester.role !== 'superAdmin') return res.status(403).json({ message: 'Super Admin access required.' });
-  return res.json(readDataStore().bannedEmails);
+  const bannedEmails = await getMongoDatabase().collection('bannedEmails').find({}, { projection: { _id: 0, email: 1 } }).toArray();
+  return res.json(bannedEmails.map(({ email }) => email));
 });
 
 app.use((req, res) => {
@@ -1678,9 +1585,6 @@ async function startServer() {
     await initializeChatMessages(database);
     chatIo = createChatSocketServer(httpServer, {
       getDatabase: getMongoDatabase,
-      loadUsers,
-      loadGroups,
-      loadChannels,
     });
     httpServer.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);

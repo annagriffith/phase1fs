@@ -14,10 +14,12 @@ describe('SessionService', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
 
-  it('stores and reads the current user without a password', () => {
+  it('stores only the current identity and display fields', () => {
     const service = new SessionService();
     service.setCurrentUser(user);
-    expect(service.getCurrentUser()).toEqual(user);
+    expect(service.getCurrentUser()).toEqual({ id: 7, firstName: 'Test', lastName: 'Member', role: 'user', age: 26 });
+    expect(localStorage.getItem('currentUser')).not.toContain('email');
+    expect(localStorage.getItem('currentUser')).not.toContain('dateOfBirth');
     expect(localStorage.getItem('currentUser')).not.toContain('password');
   });
 

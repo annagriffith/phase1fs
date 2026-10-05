@@ -1,16 +1,16 @@
 import { Injectable } from '@angular/core';
-import { User } from '../models/user';
+import { calculateAge, CurrentUser, User } from '../models/user';
 
 @Injectable({ providedIn: 'root' })
 export class SessionService {
   private readonly key = 'currentUser';
 
-  getCurrentUser(): Omit<User, 'password'> | null {
+  getCurrentUser(): CurrentUser | null {
     const value = localStorage.getItem(this.key);
     if (!value) return null;
 
     try {
-      return JSON.parse(value) as Omit<User, 'password'>;
+      return JSON.parse(value) as CurrentUser;
     } catch {
       this.clear();
       return null;
@@ -18,7 +18,14 @@ export class SessionService {
   }
 
   setCurrentUser(user: Omit<User, 'password'>): void {
-    localStorage.setItem(this.key, JSON.stringify(user));
+    const age = user.age ?? (user.dateOfBirth ? calculateAge(user.dateOfBirth) : undefined);
+    localStorage.setItem(this.key, JSON.stringify({
+      id: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: user.role,
+      ...(age === undefined ? {} : { age }),
+    }));
   }
 
   clear(): void {

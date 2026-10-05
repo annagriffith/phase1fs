@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { io } = require('socket.io-client');
 const { MongoClient } = require('mongodb');
-const { hashPassword, isPasswordHash } = require('../server/passwords');
+const { hashPassword, isPasswordHash, verifyPassword } = require('../server/passwords');
 
 const root = path.join(__dirname, '..');
 const port = 3100;
@@ -105,8 +105,8 @@ before(async () => {
   await mongoClient.connect();
   database = mongoClient.db(databaseName);
   await database.dropDatabase();
-  const storedUsers = await Promise.all(users.map(async (user) => ({ ...user, password: await hashPassword(user.password) })));
-  await database.collection('users').insertMany(storedUsers);
+  const passwordHash = await hashPassword('password123');
+  await database.collection('users').insertMany(users.map((user) => ({ ...user, password: passwordHash })));
   await database.collection('groups').insertMany(groups);
   await database.collection('channels').insertMany(channels);
   for (const name of ['requests', 'auditLogs', 'bannedEmails']) await database.createCollection(name);
@@ -136,7 +136,7 @@ it('registers a user and rejects duplicate email', async () => {
   assert.strictEqual(Object.hasOwn(createdUser, 'password'), false);
   const storedUser = await database.collection('users').findOne({ email });
   assert.strictEqual(isPasswordHash(storedUser.password), true);
-  assert.notStrictEqual(storedUser.password, payload.password);
+  assert.strictEqual(await verifyPassword(payload.password, storedUser.password), true);
   const login = await request('/api/login', { method: 'POST', ...jsonBody({ email, password: payload.password }) });
   assert.strictEqual(login.status, 200);
   assert.strictEqual(Object.hasOwn(await login.json(), 'password'), false);
@@ -212,7 +212,7 @@ it('validates login and profile updates', async () => {
   assert.strictEqual(invalidProfile.status, 400);
 });
 
-it('updates the authenticated profile in MongoDB and hashes a changed password', async () => {
+it('updates the authenticated profile and password in MongoDB', async () => {
   const response = await request('/api/users/3/profile', withUser(3, {
     method: 'PUT',
     ...jsonBody({ firstName: 'Updated', lastName: 'Member', dateOfBirth: '1992-03-04', password: 'updated-password' }),
@@ -226,12 +226,21 @@ it('updates the authenticated profile in MongoDB and hashes a changed password',
   assert.strictEqual(Object.hasOwn(returnedUser, 'password'), false);
   assert.strictEqual(storedUser.firstName, 'Updated');
   assert.strictEqual(isPasswordHash(storedUser.password), true);
-  assert.strictEqual(await require('../server/passwords').verifyPassword('updated-password', storedUser.password), true);
+  assert.strictEqual(await verifyPassword('updated-password', storedUser.password), true);
   const restore = await request('/api/users/3/profile', withUser(3, {
     method: 'PUT',
     ...jsonBody({ firstName: 'Test', lastName: 'Member', dateOfBirth: `${new Date().getFullYear() - 30}-01-01`, password: 'password123' }),
   }));
   assert.strictEqual(restore.status, 200);
+  const restoredUser = await database.collection('users').findOne({ id: 3 });
+  assert.strictEqual(await verifyPassword('password123', restoredUser.password), true);
+  const profileOnlyUpdate = await request('/api/users/3/profile', withUser(3, {
+    method: 'PUT',
+    ...jsonBody({ firstName: 'Test', lastName: 'Member', dateOfBirth: '1992-03-04' }),
+  }));
+  assert.strictEqual(profileOnlyUpdate.status, 200);
+  const profileOnlyUser = await database.collection('users').findOne({ id: 3 });
+  assert.strictEqual(await verifyPassword('password123', profileOnlyUser.password), true);
 });
 
 it('lists groups publicly and keeps direct creation disabled', async () => {
@@ -511,24 +520,6 @@ it('rejects invalid and unauthorized image uploads', async () => {
   assert.strictEqual(unauthorized.status, 403);
 });
 
-it('stores an authorized profile image and exposes its metadata to channel users', async () => {
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
-  const form = new FormData();
-  form.append('image', new Blob([png], { type: 'image/png' }), 'profile.png');
-  const response = await request('/api/users/3/profile-image', withUser(3, { method: 'POST', body: form }));
-  assert.strictEqual(response.status, 201);
-  const result = await response.json();
-  assert.match(result.profileImageUrl, /^\/uploads\/[0-9a-f-]+\.png$/);
-  assert.strictEqual((await database.collection('users').findOne({ id: 3 })).profileImageUrl, result.profileImageUrl);
-  const channel = await request('/api/groups/10/channels/10', withUser(2));
-  const channelBody = await channel.json();
-  assert.strictEqual(channelBody.users.find((user) => user.id === 3).profileImageUrl, result.profileImageUrl);
-  const fs = require('node:fs');
-  const uploadPath = path.join(root, 'server', result.profileImageUrl.replace('/uploads/', 'uploads/'));
-  await database.collection('users').updateOne({ id: 3 }, { $unset: { profileImageUrl: '' } });
-  if (fs.existsSync(uploadPath)) fs.unlinkSync(uploadPath);
-});
-
 it('accepts a valid image, stores metadata, and broadcasts it to the room', async () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   const sender = await connectSocket(3);
@@ -562,11 +553,19 @@ it('broadcasts text to the same room, isolates other rooms, and persists it', as
   const member = await connectSocket(3);
   const admin = await connectSocket(2);
   const other = await connectSocket(2);
+  const initialMembers = waitForSocketEvent(member, 'channel-members');
   assert.strictEqual((await joinChannel(member)).ok, true);
+  assert.deepStrictEqual((await initialMembers).userIds, [3]);
   const joinedPromise = waitForSocketEvent(member, 'user-joined');
+  const membersAfterAdminJoin = waitForSocketEvent(member, 'channel-members');
   assert.strictEqual((await joinChannel(admin)).ok, true);
   assert.strictEqual((await joinedPromise).userId, 2);
+  assert.deepStrictEqual((await membersAfterAdminJoin).userIds.sort(), [2, 3]);
+  const otherChannelMembers = waitForSocketEvent(other, 'channel-members');
+  const isolatedChannelMembers = nodeAssert.rejects(waitForSocketEvent(member, 'channel-members', 150), /Timed out waiting for channel-members/);
   assert.strictEqual((await joinChannel(other, 10, 11)).ok, true);
+  assert.deepStrictEqual((await otherChannelMembers).userIds, [2]);
+  await isolatedChannelMembers;
   const typingStarted = waitForSocketEvent(admin, 'user-typing');
   const isolatedTyping = nodeAssert.rejects(waitForSocketEvent(other, 'user-typing', 150), /Timed out waiting for user-typing/);
   member.emit('typing', { isTyping: true, userId: 2, userName: 'Impersonated Admin' });
@@ -592,10 +591,13 @@ it('broadcasts text to the same room, isolates other rooms, and persists it', as
   assert.strictEqual(deliveredMessage.senderName, 'Test Member');
   assert.strictEqual((await database.collection('chatMessages').findOne({ content })).channelId, 10);
   const isolatedLeave = nodeAssert.rejects(waitForSocketEvent(other, 'user-left', 150), /Timed out waiting for user-left/);
+  const leftEvent = waitForSocketEvent(admin, 'user-left');
+  const membersAfterLeave = waitForSocketEvent(admin, 'channel-members');
   member.disconnect();
-  const left = await waitForSocketEvent(admin, 'user-left');
+  const left = await leftEvent;
   await isolatedLeave;
   assert.strictEqual(left.userId, 3);
+  assert.deepStrictEqual((await membersAfterLeave).userIds, [2]);
   admin.disconnect();
   other.disconnect();
 });

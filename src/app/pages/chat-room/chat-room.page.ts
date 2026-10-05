@@ -20,8 +20,6 @@ import { Subscription } from 'rxjs';
             <div *ngIf="messages().length === 0" class="empty-chat"><strong>No messages yet</strong><span>Start the conversation with your channel.</span></div>
             <p *ngFor="let message of messages()" [class.notification]="message.kind === 'notification'">
               <ng-container *ngIf="message.kind === 'message'; else notificationMessage">
-                <img *ngIf="message.senderProfileImageUrl" class="message-avatar" [src]="imageUrl(message.senderProfileImageUrl)" [alt]="message.senderName + ' profile image'" />
-                <span *ngIf="!message.senderProfileImageUrl" class="message-avatar-fallback">{{ message.senderName?.charAt(0) }}</span>
                 <b>{{ message.senderName }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span>
                 <small class="message-time">{{ message.createdAt | date:'shortTime' }}</small>
                 <ng-container *ngIf="message.type === 'image'; else textContent">
@@ -61,54 +59,12 @@ import { Subscription } from 'rxjs';
       color: var(--dark);
     }
 
-    .topbar {
-      height: var(--header-height);
-      background: var(--bg-white);
-      border-bottom: 1px solid var(--grey-lighter);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 var(--content-padding);
-    }
-
-    .wordmark {
-      font-weight: 600;
-      font-size: 16px;
-      color: var(--dark);
-      text-decoration: none;
-    }
-
     .chat-workspace {
       display: grid;
       grid-template-columns: minmax(0, 1fr) 260px;
       flex: 1;
       gap: 1px;
       background: var(--grey-lighter);
-    }
-
-    .sidebar {
-      background: var(--bg-white);
-      border-right: 1px solid var(--grey-lighter);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      overflow-y: auto;
-    }
-
-    .sidebar a {
-      padding: 8px 12px;
-      border-radius: var(--radius-md);
-      color: var(--charcoal);
-      text-decoration: none;
-      font-size: 14px;
-      transition: background 160ms;
-    }
-
-    .sidebar a:hover,
-    .sidebar a.active {
-      background: var(--orange-soft);
-      color: var(--primary-orange);
     }
 
     .room {
@@ -165,8 +121,6 @@ import { Subscription } from 'rxjs';
     }
 
     .message-time { margin-left: 8px; color: var(--grey); font-size: 11px; }
-    .message-avatar, .message-avatar-fallback { width: 24px; height: 24px; display: inline-flex; vertical-align: middle; align-items: center; justify-content: center; margin-right: 7px; border-radius: 50%; object-fit: cover; background: var(--orange-soft); color: var(--primary-orange); font-size: 11px; font-weight: 700; }
-
     .chat-error { margin: 0; padding: 8px 20px; color: #7F1D1D; background: var(--danger-light); font-size: 12px; }
     .typing-indicator { margin: 0; padding: 4px 20px; color: var(--grey); font-size: 12px; font-style: italic; }
 
@@ -277,10 +231,6 @@ import { Subscription } from 'rxjs';
         grid-template-columns: 1fr;
       }
 
-      .sidebar {
-        display: none;
-      }
-
       .members {
         border-left: none;
         border-top: 1px solid var(--grey-lighter);
@@ -297,12 +247,13 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   groupName = signal('Loading group...');
   channelName = signal('Loading channel...');
   themeColor = signal('#F97316');
-  users = signal<{ id: number; firstName: string; isGroupAdmin: boolean; profileImageUrl?: string }[]>([]);
+  users = signal<{ id: number; firstName: string; isGroupAdmin: boolean }[]>([]);
   typingUsers = signal<string[]>([]);
-  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; senderProfileImageUrl?: string; content: string; createdAt?: string; isAdmin?: boolean; type?: 'text' | 'image'; imageUrl?: string; caption?: string; imageFailed?: boolean }[]>([]);
+  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; content: string; createdAt?: string; isAdmin?: boolean; type?: 'text' | 'image'; imageUrl?: string; caption?: string; imageFailed?: boolean }[]>([]);
   errorMessage = signal('');
   channelJoined = signal(false);
   draftMessage = '';
+  private channelMembers: { id: number; firstName: string; isGroupAdmin: boolean }[] = [];
   private readonly subscriptions = new Subscription();
   private currentGroupId = 0;
   private currentChannelId = 0;
@@ -351,6 +302,12 @@ export class ChatRoomPage implements OnInit, OnDestroy {
         : users.filter((userName) => userName !== event.userName));
       this.cdr.detectChanges();
     }));
+    this.subscriptions.add(this.socketService.members$.subscribe((event) => {
+      if (event.groupId !== this.currentGroupId || event.channelId !== this.currentChannelId) return;
+      const activeIds = new Set(event.userIds);
+      this.users.set(this.channelMembers.filter((user) => activeIds.has(user.id)));
+      this.cdr.detectChanges();
+    }));
     this.subscriptions.add(this.socketService.errors$.subscribe((error) => {
       this.errorMessage.set(error.message);
       this.cdr.detectChanges();
@@ -367,6 +324,8 @@ export class ChatRoomPage implements OnInit, OnDestroy {
       this.currentUserId = requesterId;
       this.channelJoined.set(false);
       this.messages.set([]);
+      this.channelMembers = [];
+      this.users.set([]);
       this.typingUsers.set([]);
       this.errorMessage.set('');
       this.api.getChannelDetails(groupId, channelId, requesterId).subscribe({
@@ -374,7 +333,7 @@ export class ChatRoomPage implements OnInit, OnDestroy {
           this.groupName.set(channel.groupName);
           this.channelName.set(channel.name);
           this.themeColor.set(channel.themeColor || '#F97316');
-          this.users.set(channel.users);
+          this.channelMembers = channel.users;
           this.socketService.connect(requesterId);
           this.subscriptions.add(this.socketService.joinChannel(groupId, channelId).subscribe({
             next: () => {
@@ -479,11 +438,10 @@ export class ChatRoomPage implements OnInit, OnDestroy {
     return !!message && message.groupId === this.currentGroupId && message.channelId === this.currentChannelId;
   }
 
-  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; senderProfileImageUrl?: string; content: string; createdAt: string; isAdmin: boolean; type: 'text' | 'image'; imageUrl?: string; caption?: string } {
+  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; content: string; createdAt: string; isAdmin: boolean; type: 'text' | 'image'; imageUrl?: string; caption?: string } {
     return {
       kind: 'message',
       senderName: message.senderName,
-      senderProfileImageUrl: message.senderProfileImageUrl,
       content: message.content,
       createdAt: message.createdAt,
       isAdmin: this.users().some((user) => user.id === message.senderId && user.isGroupAdmin),

@@ -41,7 +41,7 @@ describe('Better Chat browser workflows', () => {
     cy.location('pathname').should('eq', '/login');
   });
 
-  it('edits profile and uploads a profile image that the browser decodes', () => {
+  it('edits profile and checks group and group-admin access', () => {
     signIn();
     cy.visit('/profile');
     cy.get('#firstName').clear().type('E2E Updated');
@@ -50,11 +50,6 @@ describe('Better Chat browser workflows', () => {
     cy.contains('button', 'Save Changes').click();
     cy.contains('Profile updated.').should('be.visible');
 
-    cy.get('#profile-image').selectFile(imagePath, { force: true });
-    cy.contains('Profile image updated.').should('be.visible');
-    cy.get('img.profile-avatar').should('be.visible').and(($image) => {
-      expect($image[0].naturalWidth).to.be.greaterThan(0);
-    });
     cy.get('#firstName').clear().type('Anna');
     cy.get('#lastName').clear().type('Alpha');
     cy.get('#dateOfBirth').clear().type('1995-02-21');
@@ -116,9 +111,12 @@ describe('Better Chat browser workflows', () => {
     cy.location('pathname').should('eq', '/dashboard');
     cy.visit('/chat-room/2001/2001');
     cy.contains('# general').should('be.visible');
+    cy.get('.members-heading span').should('contain', '1');
     cy.task('startTypingPeer', { email: 'e2e-user-b@example.com', password: 'Password123!' });
+    cy.get('.members-heading span').should('contain', '2');
     cy.contains('.typing-indicator', 'E2E Beta is typing...').should('be.visible');
     cy.task('stopSocketPeer');
+    cy.get('.members-heading span').should('contain', '1');
     cy.task('sendSocketPeerMessage', {
       email: 'e2e-user-b@example.com',
       password: 'Password123!',

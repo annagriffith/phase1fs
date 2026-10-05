@@ -22,16 +22,6 @@ describe('RegisterPage validation', () => {
     expect(page.message()).toContain('date of birth');
   });
 
-  it('shows a validation message for a weak password', () => {
-    const page = createPage();
-    page.firstName = 'Test';
-    page.lastName = 'User';
-    page.email = 'test@example.com';
-    page.dateOfBirth = '2000-01-01';
-    page.password = 'short';
-    page.register();
-    expect(page.message()).toContain('Password must be between 8 and 128 characters');
-  });
 });
 
 describe('RegisterPage behavior', () => {

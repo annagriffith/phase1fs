@@ -4,7 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../services/api.service';
 import { Group } from '../models/group';
 import { AppRequest } from '../models/request';
-import { User } from '../models/user';
+import { CurrentUser } from '../models/user';
 import { AuthenticatedShellComponent } from '../authenticated-shell.component';
 import { SessionService } from '../services/session.service';
 
@@ -369,7 +369,7 @@ export class DashboardPage implements OnInit {
   groups = signal<Group[]>([]);
   myGroups = signal<Group[]>([]);
   myRequests = signal<AppRequest[]>([]);
-  loggedInUser = signal<Omit<User, 'password'> | null>(null);
+  loggedInUser = signal<CurrentUser | null>(null);
   activeView: DashboardView = 'discover';
   message = signal('');
   loading = signal(true);
@@ -397,7 +397,7 @@ export class DashboardPage implements OnInit {
     const storedUser = localStorage.getItem('currentUser');
     if (storedUser) {
       try {
-        this.loggedInUser.set(JSON.parse(storedUser) as Omit<User, 'password'>);
+        this.loggedInUser.set(JSON.parse(storedUser) as CurrentUser);
       } catch {
         this.loggedInUser.set(null);
       }

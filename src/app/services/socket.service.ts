@@ -10,7 +10,6 @@ export interface ChatMessage {
   channelId: number;
   senderId: number;
   senderName: string;
-  senderProfileImageUrl?: string;
   type: 'text' | 'image';
   content: string;
   imageUrl?: string;
@@ -23,6 +22,12 @@ export interface ChannelPresenceEvent {
   userName: string;
   groupId: number;
   channelId: number;
+}
+
+export interface ChannelMembersEvent {
+  groupId: number;
+  channelId: number;
+  userIds: number[];
 }
 
 export interface ChannelTypingEvent extends ChannelPresenceEvent {
@@ -49,6 +54,7 @@ export class SocketService {
   private readonly messageSubject = new Subject<ChatMessage>();
   private readonly joinedSubject = new Subject<ChannelPresenceEvent>();
   private readonly leftSubject = new Subject<ChannelPresenceEvent>();
+  private readonly membersSubject = new Subject<ChannelMembersEvent>();
   private readonly typingSubject = new Subject<ChannelTypingEvent>();
   private readonly errorSubject = new Subject<SocketError>();
   private readonly connectionSubject = new Subject<boolean>();
@@ -57,6 +63,7 @@ export class SocketService {
   readonly messages$ = this.messageSubject.asObservable();
   readonly joined$ = this.joinedSubject.asObservable();
   readonly left$ = this.leftSubject.asObservable();
+  readonly members$ = this.membersSubject.asObservable();
   readonly typing$ = this.typingSubject.asObservable();
   readonly errors$ = this.errorSubject.asObservable();
   readonly connection$ = this.connectionSubject.asObservable();
@@ -143,6 +150,7 @@ export class SocketService {
     socket.on('chat-message', (message: ChatMessage) => this.messageSubject.next(message));
     socket.on('user-joined', (event: ChannelPresenceEvent) => this.joinedSubject.next(event));
     socket.on('user-left', (event: ChannelPresenceEvent) => this.leftSubject.next(event));
+    socket.on('channel-members', (event: ChannelMembersEvent) => this.membersSubject.next(event));
     socket.on('user-typing', (event: ChannelTypingEvent) => this.typingSubject.next(event));
   }
 }

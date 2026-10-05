@@ -22,6 +22,7 @@ export function createSocketMock() {
     messages$: new Subject<never>(),
     joined$: new Subject<never>(),
     left$: new Subject<never>(),
+    members$: new Subject<never>(),
     typing$: new Subject<never>(),
     errors$: new Subject<never>(),
     connect: vi.fn(),

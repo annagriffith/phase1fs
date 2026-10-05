@@ -61,8 +61,8 @@ async function seedIsolatedDatabase() {
   database = mongoClient.db(databaseName);
   await database.dropDatabase();
   ownsTestDatabase = true;
-  const storedUsers = await Promise.all(users.map(async (user) => ({ ...user, password: await hashPassword(user.password) })));
-  await database.collection('users').insertMany(storedUsers);
+  const passwordHash = await hashPassword('Password123!');
+  await database.collection('users').insertMany(users.map((user) => ({ ...user, password: passwordHash })));
   await database.collection('groups').insertMany(groups);
   await database.collection('channels').insertMany(channels);
   for (const collection of ['requests', 'auditLogs', 'bannedEmails', 'chatMessages']) {
@@ -88,11 +88,8 @@ async function startChildren() {
 
 async function removeTestUploads() {
   if (!database) return;
-  const [usersWithImages, imageMessages] = await Promise.all([
-    database.collection('users').find({ profileImageUrl: { $type: 'string' } }, { projection: { profileImageUrl: 1 } }).toArray(),
-    database.collection('chatMessages').find({ type: 'image' }, { projection: { imageUrl: 1 } }).toArray(),
-  ]);
-  const urls = [...usersWithImages.map((user) => user.profileImageUrl), ...imageMessages.map((message) => message.imageUrl)];
+  const imageMessages = await database.collection('chatMessages').find({ type: 'image' }, { projection: { imageUrl: 1 } }).toArray();
+  const urls = imageMessages.map((message) => message.imageUrl);
   for (const url of new Set(urls)) {
     const filename = path.basename(url || '');
     if (!/^\w{8}-\w{4}-\w{4}-\w{4}-\w{12}\.(jpg|png|gif|webp)$/.test(filename)) continue;

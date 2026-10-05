@@ -9,9 +9,9 @@ Better Chat is a full-stack group and channel chat application for 3813ICT. User
 - MongoDB using the native Node.js driver
 - Socket.IO real-time chat
 
-The application includes text and image messages, profile images, group and channel requests, role-based administration, and MongoDB persistence. Mongoose is not used.
+The application includes text and chat-image messages, group and channel requests, role-based administration, and MongoDB persistence. Mongoose is not used.
 
-Login checks bcrypt password hashes. The browser stores the password-free user record and sends its numeric ID with protected requests and Socket.IO connections. The server looks up the user and checks current permissions in MongoDB. See the limitations section in [phase2.md](phase2.md).
+Registration and password changes store bcryptjs hashes; login compares the entered password with the hash. The browser stores the current user's numeric ID, display name, role, and age. REST requests send the ID in `x-user-id`; Socket.IO sends it in its handshake. Express looks up the user and checks current permissions in MongoDB. A client-supplied ID identifies a requester but does not prove who controls the browser.
 
 ## Run
 
@@ -19,10 +19,16 @@ Prerequisites: Node.js, npm, and MongoDB running locally.
 
 ```powershell
 npm install
-npm start
 ```
 
-The frontend runs at `http://localhost:4200`; the API runs at `http://localhost:3000`. Configure local values in `.env` using `.env.example` as a guide.
+Run the API and frontend in separate terminals:
+
+```powershell
+npm run start:api
+npm run start:frontend
+```
+
+The frontend runs at `http://localhost:4200`; the API runs at `http://localhost:3000`. Optional MongoDB URI and database values can be set in `.env` using `.env.example` as a guide.
 
 ## Tests
 

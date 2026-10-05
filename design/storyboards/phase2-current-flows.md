@@ -15,8 +15,6 @@ flowchart LR
   G --> H[Text and Image Chat]
   H --> I[Messages Persist in MongoDB]
   B --> J[Profile]
-  J --> K[Upload Profile Image]
-  K --> H
 ```
 
 ## Group Admin

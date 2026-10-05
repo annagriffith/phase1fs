@@ -124,7 +124,6 @@ describe('ProfilePage', () => {
     api = createApiMock({
       getProfile: vi.fn(() => of(user)),
       updateProfile: vi.fn(() => of({ ...user, firstName: 'Aria' })),
-      uploadProfileImage: vi.fn(() => of({ profileImageUrl: '/uploads/profile.png' })),
     }) as Record<string, ReturnType<typeof vi.fn>>;
     await configurePage(ProfilePage, api);
     fixture = TestBed.createComponent(ProfilePage);
@@ -138,7 +137,7 @@ describe('ProfilePage', () => {
     expect(element.querySelector('h2')?.textContent).toContain('Ari Lee');
     expect((element.querySelector('#email') as HTMLInputElement).value).toBe('ari@example.com');
     expect((element.querySelector('#dateOfBirth') as HTMLInputElement).value).toBe('2000-06-12');
-    expect(element.querySelector('#profile-image')).toBeTruthy();
+    expect(element.querySelector('.profile-initial')?.textContent).toContain('A');
   });
 
   it('validates edited names and saves valid profile changes', () => {
@@ -482,7 +481,7 @@ describe('SuperAdminPage', () => {
 
 describe('ChatRoomPage', () => {
   let fixture: ComponentFixture<ChatRoomPage>;
-  let socket: { history$: { next(value: unknown): void }; sendMessage: ReturnType<typeof vi.fn>; joinChannel: ReturnType<typeof vi.fn> };
+  let socket: { history$: { next(value: unknown): void }; members$: { next(value: unknown): void }; sendMessage: ReturnType<typeof vi.fn>; joinChannel: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     localStorage.setItem('currentUser', JSON.stringify({ id: 7 }));
@@ -490,7 +489,7 @@ describe('ChatRoomPage', () => {
     const api = createApiMock({
       getChannelDetails: vi.fn(() => of({
         id: 9, groupId: 5, name: 'announcements', description: 'News', memberIds: [7], groupName: 'Film Club', themeColor: '#123456',
-        users: [{ id: 7, firstName: 'Ari', isGroupAdmin: true, profileImageUrl: '/uploads/ari.png' }],
+        users: [{ id: 7, firstName: 'Ari', isGroupAdmin: true }, { id: 8, firstName: 'Rae', isGroupAdmin: false }],
       })),
     });
     const dependencies = await configurePage(ChatRoomPage, api);
@@ -505,9 +504,10 @@ describe('ChatRoomPage', () => {
   });
 
   it('renders channel members and socket history including image messages', () => {
+    socket.members$.next({ groupId: 5, channelId: 9, userIds: [7] });
     socket.history$.next([
       {
-        id: 1, groupId: 5, channelId: 9, senderId: 7, senderName: 'Ari', senderProfileImageUrl: '/uploads/ari.png',
+        id: 1, groupId: 5, channelId: 9, senderId: 7, senderName: 'Ari',
         type: 'image', content: '/uploads/drawing.png', imageUrl: '/uploads/drawing.png', caption: 'Sketch', createdAt: '2025-01-01T00:00:00.000Z',
       },
     ]);
@@ -515,7 +515,8 @@ describe('ChatRoomPage', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('h1')?.textContent).toContain('Film Club');
     expect(element.textContent).toContain('Ari (Group Admin)');
-    expect(element.querySelector('.message-avatar')?.getAttribute('src')).toContain('/uploads/ari.png');
+    expect(element.textContent).not.toContain('Rae');
+    expect(element.querySelector('.members-heading span')?.textContent).toContain('1');
     expect(element.querySelector('.chat-image')?.getAttribute('src')).toContain('/uploads/drawing.png');
     expect(element.textContent).toContain('Sketch');
     expect(socket.joinChannel).toHaveBeenCalledWith(5, 9);

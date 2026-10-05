@@ -3,7 +3,7 @@ import { Component, ViewEncapsulation, OnInit, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
-import { User } from './models/user';
+import { CurrentUser } from './models/user';
 import { ApiService } from './services/api.service';
 import { SessionService } from './services/session.service';
 import { SocketService } from './services/socket.service';
@@ -80,7 +80,7 @@ import { SocketService } from './services/socket.service';
   `],
 })
 export class AuthenticatedShellComponent implements OnInit {
-  user: Omit<User, 'password'> | null = null;
+  user: CurrentUser | null = null;
   pendingCount = signal(0);
 
   constructor(

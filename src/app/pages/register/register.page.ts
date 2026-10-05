@@ -3,6 +3,7 @@ import { Component, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { isValidDateOfBirth } from '../../models/user';
 
 @Component({
   selector: 'app-register-page',
@@ -42,7 +43,7 @@ import { ApiService } from '../../services/api.service';
 
             <div class="form-group">
               <label for="password">Password</label>
-              <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="••••••••" minlength="8" maxlength="128" required />
+              <input id="password" name="password" type="password" [(ngModel)]="password" placeholder="••••••••" required />
             </div>
 
             <button type="submit" class="btn-register">Create Account</button>
@@ -303,12 +304,8 @@ export class RegisterPage {
     const firstName = this.firstName.trim();
     const lastName = this.lastName.trim();
     const email = this.email.trim().toLowerCase();
-    if (!firstName || !lastName || !email || !email.includes('@') || !this.isValidDateOfBirth(this.dateOfBirth)) {
+    if (!firstName || !lastName || !email || !email.includes('@') || !isValidDateOfBirth(this.dateOfBirth)) {
       this.message.set('Enter a valid name, email and date of birth.');
-      return;
-    }
-    if (this.password.length < 8 || this.password.length > 128) {
-      this.message.set('Password must be between 8 and 128 characters.');
       return;
     }
 
@@ -331,10 +328,4 @@ export class RegisterPage {
       });
   }
 
-  private isValidDateOfBirth(value: string): boolean {
-    const date = new Date(`${value}T00:00:00`);
-    const today = new Date();
-    const age = today.getFullYear() - date.getFullYear() - ((today.getMonth() < date.getMonth() || (today.getMonth() === date.getMonth() && today.getDate() < date.getDate())) ? 1 : 0);
-    return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(date.getTime()) && date <= today && age >= 1 && age <= 120;
-  }
 }

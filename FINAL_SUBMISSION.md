@@ -2,14 +2,16 @@
 
 ## Current Status
 
-The project uses Angular, Express, the official Node.js `mongodb` driver, Socket.IO, and Multer. The normal database is `betterchat`; automated tests use the separate `betterchat_test` database. No Mongoose implementation is present. Super Admin accounts are existing database records and are not created automatically during application startup.
+Latest automated run: 39 frontend tests, 19 backend tests, and 5 Cypress workflows (63 total); `npm run test:all` passed.
 
-Profile images are implemented through `POST /api/users/:userId/profile-image`. The generated URL is persisted on the user document, displayed on the Profile page, returned in channel-user data, and displayed beside chat messages. Chat images continue to use `POST /api/chat/images` and the existing Socket.IO room broadcast.
+The project uses Angular, Express, the official Node.js `mongodb` driver, Socket.IO, bcryptjs, and Multer for required chat-image uploads. Automated tests use the separate `betterchat_test` database. No Mongoose implementation is present. Super Admin accounts are existing database records and are not created automatically during application startup.
+
+Users can edit their name, date of birth, and password from Profile; email cannot be changed. Chat images use `POST /api/chat/images` and the existing Socket.IO room broadcast.
 
 ## Demonstration Sequence
 
 1. Start MongoDB at `mongodb://localhost:27017`.
-2. Run `npm start` and confirm Express connects to `betterchat`.
+2. Start `npm run start:api` and `npm run start:frontend` in separate terminals.
 3. Log in with an existing demonstration account.
 4. Show the protected dashboard and role-aware navigation.
 5. Open Profile and show profile details and edits.
@@ -19,15 +21,14 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 9. Open the same channel in two browser windows/users.
 10. Show the join notification.
 11. Send a text message and show immediate delivery without refresh.
-12. Upload a profile/avatar image and show it beside the sender in chat.
-13. Upload a chat image with an optional caption and show immediate delivery.
-14. Leave the channel and show the leave notification.
-15. Open another channel to demonstrate room isolation.
-16. Restart Node, reopen the channel, and show MongoDB message history remains.
-17. Demonstrate one validation error, such as a blank message or invalid image.
-18. Run `npm run test:all`.
-19. Open `phase2.md` and explain the architecture, API, sockets, data structures, and limitations.
-20. Review the project documentation, storyboards, and existing Git history.
+12. Upload a chat image with an optional caption and show immediate delivery.
+13. Leave the channel and show the leave notification.
+14. Open another channel to demonstrate room isolation.
+15. Restart Node, reopen the channel, and show MongoDB message history remains.
+16. Demonstrate one validation error, such as a blank message or invalid image.
+17. Run `npm run test:all`.
+18. Open `phase2.md` and explain the architecture, API, sockets, data structures, and limitations.
+19. Review the project documentation, storyboards, and existing Git history.
 
 ## Interview Preparation
 
@@ -42,9 +43,7 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 | How does Socket.IO authorize a room? | `server/chat-socket.js` `join-channel` handler |
 | How are messages stored and broadcast? | `send-message` in `server/chat-socket.js` |
 | How are join/leave events implemented? | `user-joined`, `user-left`, `leaveActiveChannel` |
-| How are chat images uploaded? | `parseImageUpload` and `/api/chat/images` in `server/server.js` |
-| How are profile images uploaded? | `/api/users/:userId/profile-image`, ProfilePage, ApiService |
-| How do avatars appear in chat? | `senderProfileImageUrl`, ChatRoomPage |
+| Why is image upload still present? | Required images remain working; the available course material did not show an alternative image transfer method, so the current Multer route was left unchanged pending course guidance. |
 | What validation is client-side? | Angular form/page handlers and file selectors |
 | What validation is server-side? | Field, image MIME type, size, and permission checks in Express |
 | What automated tests exist? | Vitest frontend, Mocha/Chai backend and Socket.IO, Cypress browser workflows; see `TESTING.md` |
@@ -59,14 +58,14 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 | File | Section/function | Understanding required |
 | --- | --- | --- |
 | `server/mongodb.js` | connection functions | URI/database defaults and reusable driver client |
-| `server/mongo-store.js` | collection initialization and queued saves | MongoDB persistence model and indexes |
+| `server/mongo-store.js` | collection index initialization | Startup indexes |
 | `server/server.js` | startup and REST routes | validation, requester identity, role checks, uploads |
 | `server/server.js` | `parseImageUpload` | image MIME type and size checks |
 | `server/chat-socket.js` | `createChatSocketServer` | room authorization, message persistence, events |
 | `src/app/services/api.service.ts` | API methods | REST contracts and requester headers |
 | `src/app/services/socket.service.ts` | SocketService | client connection, events, and observables |
-| `src/app/pages/chat-room/chat-room.page.ts` | lifecycle/composer | history, messages, avatars, images, cleanup |
-| `src/app/pages/profile/profile.page.ts` | profile upload handler | client image validation and upload feedback |
+| `src/app/pages/chat-room/chat-room.page.ts` | lifecycle/composer | history, messages, chat images, cleanup |
+| `src/app/pages/profile/profile.page.ts` | profile editing | client validation and account updates |
 | `src/app/auth.guard.ts` | auth/role/group guards | frontend navigation protection |
 | `src/app/services/session.service.ts` | session methods | current-user localStorage behavior |
 | `src/app/app.routes.ts` | routes | page-to-guard mapping |
@@ -83,8 +82,6 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 - [x] Server-side authorization exists
 - [x] Socket.IO text chat works
 - [x] Join/leave events exist
-- [x] Profile image upload exists
-- [x] Profile images are included in chat user/message data
 - [x] Chat image upload exists
 - [x] Client/server validation exists
 - [x] Frontend tests pass
@@ -104,7 +101,8 @@ Profile images are implemented through `POST /api/users/:userId/profile-image`. 
 
 ```powershell
 npm install
-npm start
+npm run start:api
+npm run start:frontend
 npm run test:all
 npm run build
 git status
