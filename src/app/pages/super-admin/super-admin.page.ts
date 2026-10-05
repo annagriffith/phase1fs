@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { AuditLog } from '../../models/audit-log';
-import { User } from '../../models/user';
+import { calculateAge, User } from '../../models/user';
 import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
 
 @Component({
@@ -47,7 +47,7 @@ import { AuthenticatedShellComponent } from '../../authenticated-shell.component
         <div class="user-dialog">
           <button type="button" class="close-button" (click)="selectedUser.set(null)" aria-label="Close user details">X</button>
           <h2 id="user-detail-title">{{ selectedUser()!.firstName }} {{ selectedUser()!.lastName }}</h2>
-          <p>{{ selectedUser()!.email }} · Age {{ selectedUser()!.age }}</p>
+          <p>{{ selectedUser()!.email }} · Age {{ userAge(selectedUser()!) }}</p>
           <p><strong>System role:</strong> {{ selectedUser()!.role }}</p>
           <h3>Group memberships</h3>
           <p *ngIf="selectedUser()!.groupMemberships.length === 0">No group memberships yet.</p>
@@ -341,6 +341,10 @@ export class SuperAdminPage {
   }
 
   constructor(private readonly api: ApiService) {}
+
+  userAge(user: User): number | undefined {
+    return user.age ?? (user.dateOfBirth ? calculateAge(user.dateOfBirth) : undefined);
+  }
 
   ngOnInit(): void {
     const storedUser = localStorage.getItem('currentUser');

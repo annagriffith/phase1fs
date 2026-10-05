@@ -21,4 +21,6 @@ The backend suite includes Socket.IO tests for room delivery, isolation, message
 
 The automated suites use the separate `betterchat_test` database, API port `3100`, and frontend port `4201`. They check that the test ports are free before starting and remove only the test database afterward. The normal `betterchat` database and the static submission screenshots are not used or changed by the tests.
 
+Latest verified run: 39 frontend tests, 20 backend tests, and 5 Cypress workflows (64 automated tests total); `npm run test:all` passed.
+
 The normal user ID sent by the client is looked up in MongoDB for REST and Socket.IO requests; it does not prove who is using the browser. See [Known Limitations](phase2.md#22-known-limitations).

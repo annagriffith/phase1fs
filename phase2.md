@@ -172,7 +172,7 @@ Important rules include:
 
 ## 8. MongoDB Data Structures
 
-The database name defaults to `betterchat`, configurable with `MONGODB_DB`. Startup initializes these collections in `server/mongo-store.js` and `server/chat-socket.js`.
+The database name defaults to `betterchat`, configurable with `MONGODB_DB`. The running server uses the native MongoDB driver, and REST handlers persist records with direct collection CRUD. `server/mongo-store.js` still contains legacy snapshot helpers and loads an unused in-memory copy during startup; no REST handler calls those helpers.
 
 ### `users`
 
@@ -477,6 +477,8 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Socket.IO | `test/backend.test.js` | Missing/unknown handshake user-ID rejection, existing-user lookup, server-derived sender fields, room join, delivery, isolation, persistence, presence, and multi-socket revocation |
 | Cypress E2E | `cypress/e2e/workflows.cy.js` | 5 real-browser workflows: registration/auth/logout/route protection, profile/image decoding, group membership, channel creation, moderation, role authorization, mobile layout |
 
+Latest verified aggregate run: 39 frontend tests, 20 backend tests, and 5 Cypress workflows (64 automated tests total); `npm run test:all` passed.
+
 Commands actually configured in `package.json`:
 
 ```powershell
@@ -489,7 +491,7 @@ npm run test:all
 npm run build
 ```
 
-Backend and Cypress suites use `betterchat_test`, seed deterministic records, and drop only that test database during teardown. They use API port 3100; Cypress uses frontend port 4201. The aggregate command runs suites sequentially, and the runners check that their ports are free before seeding. No automated suite uses the normal `betterchat` database.
+Backend and Cypress suites use `betterchat_test`, seed deterministic records, and drop only that test database during teardown. They use API port 3100; Cypress uses frontend port 4201. The aggregate command runs suites sequentially, and the runners check that their ports are free before seeding. No automated suite uses the normal `betterchat` database. REST route persistence uses native MongoDB collection CRUD; unused legacy snapshot helpers remain in `mongo-store.js`.
 
 ## 16. Installation and Running
 

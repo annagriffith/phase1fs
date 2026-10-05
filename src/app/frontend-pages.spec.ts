@@ -12,6 +12,7 @@ import { AdminGroupRequestsPage } from './pages/admin-group-requests.page';
 import { GroupAdminPage } from './pages/group-admin.page';
 import { SuperAdminPage } from './pages/super-admin/super-admin.page';
 import { ChatRoomPage } from './pages/chat-room/chat-room.page';
+import { calculateAge } from './models/user';
 import { createApiMock, configurePage, setRouteParams } from './test-helpers';
 
 describe('LoginPage', () => {
@@ -361,6 +362,7 @@ describe('GroupAdminPage', () => {
       promoteAdmin: vi.fn(() => of({ message: 'Member promoted.' })),
       createChannelDirect: vi.fn(() => of({ id: 12 })),
       approveJoinRequest: vi.fn(() => of({ message: 'Request approved.' })),
+      reportUser: vi.fn(() => of({ id: 21, type: 'userReport', status: 'pending' })),
     }) as Record<string, ReturnType<typeof vi.fn>>;
     await configurePage(GroupAdminPage, api);
     setRouteParams({ groupId: '5' });
@@ -394,6 +396,25 @@ describe('GroupAdminPage', () => {
     element.querySelector<HTMLButtonElement>('.channel-form button')!.click();
     expect(api['createChannelDirect']).toHaveBeenCalledWith(5, 7, { name: 'Events', description: 'Event notices' });
   });
+
+  it('refreshes pending reports after a successful report submission', () => {
+    const report = { id: 21, type: 'userReport', status: 'pending', requesterId: 7, targetUserId: 8, reason: 'New pending report' };
+    api['getGroupReports'].mockReturnValueOnce(of([report]));
+    const element = fixture.nativeElement as HTMLElement;
+    const reportButton = Array.from(element.querySelectorAll<HTMLButtonElement>('.member-row button'))
+      .find((button) => button.textContent?.includes('Report User'))!;
+    reportButton.click();
+    fixture.detectChanges();
+    const reason = element.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!;
+    reason.value = 'New pending report';
+    reason.dispatchEvent(new Event('input'));
+    element.querySelector<HTMLButtonElement>('[role="dialog"] button:last-child')!.click();
+    fixture.detectChanges();
+
+    expect(api['reportUser']).toHaveBeenCalledWith(5, 8, 7, 'New pending report');
+    expect(api['getGroupReports']).toHaveBeenCalledTimes(2);
+    expect(element.textContent).toContain('New pending report');
+  });
 });
 
 describe('SuperAdminPage', () => {
@@ -421,7 +442,10 @@ describe('SuperAdminPage', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => localStorage.clear());
+  afterEach(() => {
+    localStorage.clear();
+    vi.useRealTimers();
+  });
 
   it('renders system summaries, user data, audit events, and pending reports', () => {
     const element = fixture.nativeElement as HTMLElement;
@@ -441,6 +465,18 @@ describe('SuperAdminPage', () => {
     fixture.detectChanges();
     expect(api['reviewUserReport']).toHaveBeenCalledWith(30, 2);
     expect(element.textContent).not.toContain('Repeated spam');
+  });
+
+  it('displays age from date of birth when stored age is missing', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-05T12:00:00'));
+    fixture.componentInstance.selectUser({
+      id: 8, email: 'sam@example.com', password: 'unused', firstName: 'Sam', lastName: 'Rao', dateOfBirth: '2000-10-06',
+      role: 'user', banned: false, groupIds: [], groupMemberships: [], adminGroupNames: [], channelIds: [], channelMemberships: [],
+    });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role="dialog"]')?.textContent).toContain('Age 25');
+    expect(calculateAge('2000-10-06', new Date('2026-10-06T12:00:00'))).toBe(26);
   });
 });
 
