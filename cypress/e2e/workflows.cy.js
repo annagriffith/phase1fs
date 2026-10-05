@@ -41,7 +41,7 @@ describe('Better Chat browser workflows', () => {
     cy.location('pathname').should('eq', '/login');
   });
 
-  it('edits profile, uploads a profile image, and checks group access', () => {
+  it('edits profile and checks group and group-admin access', () => {
     signIn();
     cy.visit('/profile');
     cy.get('#firstName').clear().type('E2E Updated');
@@ -49,12 +49,6 @@ describe('Better Chat browser workflows', () => {
     cy.get('#dateOfBirth').clear().type('1994-06-15');
     cy.contains('button', 'Save Changes').click();
     cy.contains('Profile updated.').should('be.visible');
-
-    cy.get('#profile-image').selectFile(imagePath, { force: true });
-    cy.contains('Profile image updated.').should('be.visible');
-    cy.get('img.profile-initial').should('be.visible').and(($image) => {
-      expect($image[0].naturalWidth).to.be.greaterThan(0);
-    });
 
     cy.get('#firstName').clear().type('Anna');
     cy.get('#lastName').clear().type('Alpha');
@@ -134,9 +128,6 @@ describe('Better Chat browser workflows', () => {
     cy.get('input[name="message"]').type('A real image shared in the channel.');
     cy.contains('button', 'Send').click();
     cy.get('img.chat-image').should('be.visible').and(($image) => {
-      expect($image[0].naturalWidth).to.be.greaterThan(0);
-    });
-    cy.get('img.message-avatar').should('be.visible').and(($image) => {
       expect($image[0].naturalWidth).to.be.greaterThan(0);
     });
   });

@@ -20,8 +20,7 @@ import { isValidDateOfBirth } from '../../models/user';
               <p class="page-subtitle">Manage your account details</p>
             </div>
             <div class="profile-header">
-                <img *ngIf="profileImageData; else profileInitial" class="profile-initial" [src]="profileImageData" alt="Profile image" />
-                <ng-template #profileInitial><div class="profile-initial">{{ firstName.charAt(0).toUpperCase() || 'U' }}</div></ng-template>
+                <div class="profile-initial">{{ firstName.charAt(0).toUpperCase() || 'U' }}</div>
               <h2>{{ firstName }} {{ lastName }}</h2>
             </div>
 
@@ -51,12 +50,6 @@ import { isValidDateOfBirth } from '../../models/user';
               <div class="form-group">
                 <label for="password">New Password</label>
                 <input id="password" type="password" [(ngModel)]="password" name="password" placeholder="Leave blank to keep current password" />
-              </div>
-
-              <div class="form-group">
-                <label for="profile-image">Profile image</label>
-                <input id="profile-image" type="file" accept="image/jpeg,image/png,image/gif,image/webp" (change)="selectProfileImage($event)" />
-                <small>JPEG, PNG, GIF or WebP, maximum 5 MB.</small>
               </div>
 
               <div *ngIf="message()" [ngClass]="{'alert': true, 'alert-success': message().includes('updated'), 'alert-error': message().includes('failed')}">
@@ -213,7 +206,7 @@ import { isValidDateOfBirth } from '../../models/user';
     `],
 })
 export class ProfilePage implements OnInit {
-  userId = 0; email = signal(''); profileImageData = ''; firstName = ''; lastName = ''; dateOfBirth = ''; password = ''; message = signal('');
+  userId = 0; email = signal(''); firstName = ''; lastName = ''; dateOfBirth = ''; password = ''; message = signal('');
   loading = signal(false);
   constructor(private readonly api: ApiService, private readonly session: SessionService) {}
   ngOnInit(): void {
@@ -222,7 +215,7 @@ export class ProfilePage implements OnInit {
     if (!this.userId) return;
     this.loading.set(true);
     this.api.getProfile(this.userId).subscribe({
-      next: (user) => { this.email.set(user.email); this.profileImageData = user.profileImageData || ''; this.firstName = user.firstName; this.lastName = user.lastName; this.dateOfBirth = user.dateOfBirth || ''; this.loading.set(false); },
+      next: (user) => { this.email.set(user.email); this.firstName = user.firstName; this.lastName = user.lastName; this.dateOfBirth = user.dateOfBirth || ''; this.loading.set(false); },
       error: () => { this.message.set('Unable to load your private profile.'); this.loading.set(false); },
     });
   }
@@ -235,32 +228,6 @@ export class ProfilePage implements OnInit {
     }
     const payload = { firstName, lastName, dateOfBirth: this.dateOfBirth, ...(this.password ? { password: this.password } : {}) };
     this.api.updateProfile(this.userId, payload).subscribe({ next: (user) => { this.email.set(user.email); this.dateOfBirth = user.dateOfBirth || this.dateOfBirth; this.password = ''; this.message.set('Profile updated.'); this.session.setCurrentUser(user); }, error: (error) => { this.message.set(error?.error?.message || 'Profile update failed.'); } });
-  }
-
-  selectProfileImage(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) {
-      this.message.set('Choose a JPEG, PNG, GIF or WebP image.');
-      input.value = '';
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      this.message.set('Image must be smaller than 5 MB.');
-      input.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const imageData = String(reader.result || '');
-      this.api.uploadProfileImage(this.userId, imageData).subscribe({
-        next: (result) => { this.profileImageData = result.profileImageData; this.message.set('Profile image updated.'); },
-        error: (error) => { this.message.set(error?.error?.message || 'Profile image update failed.'); },
-      });
-    };
-    reader.onerror = () => this.message.set('Could not read the selected image.');
-    reader.readAsDataURL(file);
   }
 
 }

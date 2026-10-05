@@ -22,7 +22,7 @@ export class ApiService {
     return this.http.post<{ user: Omit<User, 'password'> }>(`${this.baseUrl}/login`, { email, password });
   }
 
-  uploadChatImage(groupId: number, channelId: number, requesterId: number, imageData: string, caption = ''): Observable<{
+  uploadChatImage(groupId: number, channelId: number, requesterId: number, image: File, caption = ''): Observable<{
     id: number;
     groupId: number;
     channelId: number;
@@ -30,9 +30,15 @@ export class ApiService {
     senderName: string;
     type: 'image';
     content: string;
+    imageUrl: string;
     caption: string;
     createdAt: string;
   }> {
+    const formData = new FormData();
+    formData.append('image', image, image.name);
+    formData.append('groupId', String(groupId));
+    formData.append('channelId', String(channelId));
+    formData.append('caption', caption);
     return this.http.post<{
       id: number;
       groupId: number;
@@ -41,15 +47,10 @@ export class ApiService {
       senderName: string;
       type: 'image';
       content: string;
+      imageUrl: string;
       caption: string;
       createdAt: string;
-    }>(`${this.baseUrl}/chat/images`, { imageData, groupId, channelId, caption }, { headers: this.asRequesterHeader(requesterId) });
-  }
-
-  uploadProfileImage(userId: number, imageData: string): Observable<{ profileImageData: string }> {
-    return this.http.put<{ profileImageData: string }>(`${this.baseUrl}/users/${userId}/profile-image`, { imageData }, {
-      headers: this.asRequesterHeader(userId),
-    });
+    }>(`${this.baseUrl}/chat/images`, formData, { headers: this.asRequesterHeader(requesterId) });
   }
 
   register(payload: {

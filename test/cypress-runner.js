@@ -3,6 +3,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { MongoClient } = require('mongodb');
 const cypress = require('cypress');
+const { hashPassword } = require('../server/passwords');
 
 const root = path.join(__dirname, '..');
 const mongoUri = 'mongodb://localhost:27017';
@@ -60,7 +61,8 @@ async function seedIsolatedDatabase() {
   database = mongoClient.db(databaseName);
   await database.dropDatabase();
   ownsTestDatabase = true;
-  await database.collection('users').insertMany(users);
+  const passwordHash = await hashPassword('Password123!');
+  await database.collection('users').insertMany(users.map((user) => ({ ...user, password: passwordHash })));
   await database.collection('groups').insertMany(groups);
   await database.collection('channels').insertMany(channels);
   for (const collection of ['requests', 'auditLogs', 'bannedEmails', 'chatMessages']) {
@@ -84,6 +86,19 @@ async function startChildren() {
   await waitForHttp(frontendUrl, [apiProcess, frontendProcess]);
 }
 
+async function removeTestUploads() {
+  if (!database) return;
+  const imageMessages = await database.collection('chatMessages').find({ type: 'image' }, { projection: { imageUrl: 1 } }).toArray();
+  const urls = imageMessages.map((message) => message.imageUrl);
+  for (const url of new Set(urls)) {
+    const filename = path.basename(url || '');
+    if (!/^\w{8}-\w{4}-\w{4}-\w{4}-\w{12}\.(jpg|png|gif|webp)$/.test(filename)) continue;
+    await require('node:fs').promises.unlink(path.join(root, 'server', 'uploads', filename)).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+  }
+}
+
 async function stopChild(child) {
   if (!child || child.exitCode !== null) return;
   child.kill();
@@ -97,6 +112,7 @@ async function cleanup() {
   await stopChild(frontendProcess);
   await stopChild(apiProcess);
   if (ownsTestDatabase) {
+    await removeTestUploads();
     await database?.dropDatabase();
   }
   await mongoClient?.close();

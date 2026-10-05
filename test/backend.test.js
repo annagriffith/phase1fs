@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { io } = require('socket.io-client');
 const { MongoClient } = require('mongodb');
+const { hashPassword, isPasswordHash, verifyPassword } = require('../server/passwords');
 
 const root = path.join(__dirname, '..');
 const port = 3100;
@@ -104,7 +105,8 @@ before(async () => {
   await mongoClient.connect();
   database = mongoClient.db(databaseName);
   await database.dropDatabase();
-  await database.collection('users').insertMany(users);
+  const passwordHash = await hashPassword('password123');
+  await database.collection('users').insertMany(users.map((user) => ({ ...user, password: passwordHash })));
   await database.collection('groups').insertMany(groups);
   await database.collection('channels').insertMany(channels);
   for (const name of ['requests', 'auditLogs', 'bannedEmails']) await database.createCollection(name);
@@ -133,7 +135,8 @@ it('registers a user and rejects duplicate email', async () => {
   const createdUser = await created.json();
   assert.strictEqual(Object.hasOwn(createdUser, 'password'), false);
   const storedUser = await database.collection('users').findOne({ email });
-  assert.strictEqual(storedUser.password, payload.password);
+  assert.strictEqual(isPasswordHash(storedUser.password), true);
+  assert.strictEqual(await verifyPassword(payload.password, storedUser.password), true);
   const login = await request('/api/login', { method: 'POST', ...jsonBody({ email, password: payload.password }) });
   assert.strictEqual(login.status, 200);
   assert.strictEqual(Object.hasOwn(await login.json(), 'password'), false);
@@ -222,21 +225,22 @@ it('updates the authenticated profile and password in MongoDB', async () => {
   assert.strictEqual(returnedUser.dateOfBirth, '1992-03-04');
   assert.strictEqual(Object.hasOwn(returnedUser, 'password'), false);
   assert.strictEqual(storedUser.firstName, 'Updated');
-  assert.strictEqual(storedUser.password, 'updated-password');
+  assert.strictEqual(isPasswordHash(storedUser.password), true);
+  assert.strictEqual(await verifyPassword('updated-password', storedUser.password), true);
   const restore = await request('/api/users/3/profile', withUser(3, {
     method: 'PUT',
     ...jsonBody({ firstName: 'Test', lastName: 'Member', dateOfBirth: `${new Date().getFullYear() - 30}-01-01`, password: 'password123' }),
   }));
   assert.strictEqual(restore.status, 200);
   const restoredUser = await database.collection('users').findOne({ id: 3 });
-  assert.strictEqual(restoredUser.password, 'password123');
+  assert.strictEqual(await verifyPassword('password123', restoredUser.password), true);
   const profileOnlyUpdate = await request('/api/users/3/profile', withUser(3, {
     method: 'PUT',
     ...jsonBody({ firstName: 'Test', lastName: 'Member', dateOfBirth: '1992-03-04' }),
   }));
   assert.strictEqual(profileOnlyUpdate.status, 200);
   const profileOnlyUser = await database.collection('users').findOne({ id: 3 });
-  assert.strictEqual(profileOnlyUser.password, 'password123');
+  assert.strictEqual(await verifyPassword('password123', profileOnlyUser.password), true);
 });
 
 it('lists groups publicly and keeps direct creation disabled', async () => {
@@ -412,10 +416,11 @@ it('revokes an already-connected channel member before later room broadcasts', a
   assert.strictEqual(otherChannelLeftEvents.length, 0);
   assert.strictEqual(otherChannelTypingEvents.length, 0);
 
-  const upload = await request('/api/chat/images', withUser(3, {
-    method: 'POST',
-    ...jsonBody({ imageData: 'data:image/png;base64,bm90IGFsbG93ZWQ=', groupId: 10, channelId: 10 }),
-  }));
+  const uploadForm = new FormData();
+  uploadForm.append('image', new Blob([Buffer.from('not used after authorization denial')], { type: 'image/png' }), 'removed.png');
+  uploadForm.append('groupId', '10');
+  uploadForm.append('channelId', '10');
+  const upload = await request('/api/chat/images', withUser(3, { method: 'POST', body: uploadForm }));
   assert.strictEqual(upload.status, 403);
 
   const acceptedMessage = waitForSocketEvent(authorizedUser, 'chat-message');
@@ -477,66 +482,71 @@ it('restricts Super Admin group-request review and persists an approved group', 
 });
 
 it('rejects invalid and unauthorized image uploads', async () => {
-  const missingImage = await request('/api/chat/images', withUser(3, {
-    method: 'POST', ...jsonBody({ groupId: 10, channelId: 10 }),
-  }));
+  const fs = require('node:fs');
+  const uploadsPath = path.join(root, 'server', 'uploads');
+  const temporaryUploadsBefore = fs.readdirSync(uploadsPath).filter((filename) => filename.endsWith('.upload'));
+  const missingImageForm = new FormData();
+  missingImageForm.append('groupId', '10');
+  missingImageForm.append('channelId', '10');
+  const missingImage = await request('/api/chat/images', withUser(3, { method: 'POST', body: missingImageForm }));
   assert.strictEqual(missingImage.status, 400);
-  assert.match((await missingImage.json()).message, /supported image/i);
+  assert.match((await missingImage.json()).message, /select a JPEG, PNG, GIF or WebP image/i);
 
-  const invalidIds = await request('/api/chat/images', withUser(3, {
-    method: 'POST', ...jsonBody({ imageData: 'data:image/png;base64,bm90IGltYWdl', groupId: 'bad', channelId: 10 }),
-  }));
+  const invalidIdForm = new FormData();
+  invalidIdForm.append('image', new Blob([Buffer.from('invalid route identifiers')], { type: 'image/png' }), 'invalid-ids.png');
+  invalidIdForm.append('groupId', 'not-a-group');
+  invalidIdForm.append('channelId', '10');
+  const invalidIds = await request('/api/chat/images', withUser(3, { method: 'POST', body: invalidIdForm }));
   assert.strictEqual(invalidIds.status, 400);
+  assert.deepStrictEqual(fs.readdirSync(uploadsPath).filter((filename) => filename.endsWith('.upload')), temporaryUploadsBefore);
 
-  const bad = await request('/api/chat/images', withUser(3, {
-    method: 'POST', ...jsonBody({ imageData: 'data:image/svg+xml;base64,PHN2Zy8+', groupId: 10, channelId: 10 }),
-  }));
+  const badForm = new FormData();
+  badForm.append('image', new Blob(['not an image'], { type: 'text/plain' }), 'bad.txt');
+  badForm.append('groupId', '10');
+  badForm.append('channelId', '10');
+  const bad = await request('/api/chat/images', withUser(3, { method: 'POST', body: badForm }));
   assert.strictEqual(bad.status, 400);
-  const oversized = await request('/api/chat/images', withUser(3, {
-    method: 'POST',
-    ...jsonBody({ imageData: `data:image/png;base64,${Buffer.alloc(5 * 1024 * 1024 + 1).toString('base64')}`, groupId: 10, channelId: 10 }),
-  }));
-  assert.strictEqual(oversized.status, 400);
-  const unauthorized = await request('/api/chat/images', withUser(5, {
-    method: 'POST', ...jsonBody({ imageData: 'data:image/png;base64,c21hbGw=', groupId: 10, channelId: 10 }),
-  }));
+  const oversizedForm = new FormData();
+  oversizedForm.append('image', new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)], { type: 'image/png' }), 'large.png');
+  oversizedForm.append('groupId', '10');
+  oversizedForm.append('channelId', '10');
+  const oversized = await request('/api/chat/images', withUser(3, { method: 'POST', body: oversizedForm }));
+  assert.strictEqual(oversized.status, 413);
+  const unauthorizedForm = new FormData();
+  unauthorizedForm.append('image', new Blob([Buffer.from('small')], { type: 'image/png' }), 'fake.png');
+  unauthorizedForm.append('groupId', '10');
+  unauthorizedForm.append('channelId', '10');
+  const unauthorized = await request('/api/chat/images', withUser(5, { method: 'POST', body: unauthorizedForm }));
   assert.strictEqual(unauthorized.status, 403);
 });
 
-it('stores profile image data and exposes it to channel users', async () => {
-  const imageData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-  const response = await request('/api/users/3/profile-image', withUser(3, {
-    method: 'PUT', ...jsonBody({ imageData }),
-  }));
-  assert.strictEqual(response.status, 200);
-  assert.strictEqual((await database.collection('users').findOne({ id: 3 })).profileImageData, imageData);
-  const channel = await request('/api/groups/10/channels/10', withUser(2));
-  const channelBody = await channel.json();
-  assert.strictEqual(channelBody.users.find((user) => user.id === 3).profileImageData, imageData);
-});
-
-it('stores a chat image data URL in MongoDB and broadcasts it to the room', async () => {
-  const imageData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+it('accepts a valid image, stores metadata, and broadcasts it to the room', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
   const sender = await connectSocket(3);
   const recipient = await connectSocket(2);
   await joinChannel(sender);
   await joinChannel(recipient);
   const caption = `image test ${Date.now()}`;
   const imageEvent = waitForSocketEvent(recipient, 'chat-message');
-  const response = await request('/api/chat/images', withUser(3, {
-    method: 'POST', ...jsonBody({ imageData, groupId: 10, channelId: 10, caption }),
-  }));
+  const form = new FormData();
+  form.append('image', new Blob([png], { type: 'image/png' }), '../../safe-generated-name.png');
+  form.append('groupId', '10');
+  form.append('channelId', '10');
+  form.append('caption', caption);
+  const response = await request('/api/chat/images', withUser(3, { method: 'POST', body: form }));
   assert.strictEqual(response.status, 201);
   const message = await response.json();
   const broadcast = await imageEvent;
   assert.strictEqual(broadcast.type, 'image');
   assert.strictEqual(broadcast.caption, caption);
-  assert.strictEqual(broadcast.content, imageData);
-  assert.strictEqual(broadcast.senderProfileImageData, imageData);
-  assert.strictEqual((await database.collection('chatMessages').findOne({ id: message.id })).content, imageData);
+  assert.strictEqual((await database.collection('chatMessages').findOne({ id: message.id })).imageUrl, message.imageUrl);
+  assert.match(message.imageUrl, /^\/uploads\/[0-9a-f-]+\.png$/);
   sender.disconnect();
   recipient.disconnect();
   await database.collection('chatMessages').deleteOne({ id: message.id });
+  const uploadPath = path.join(root, 'server', message.imageUrl.replace('/uploads/', 'uploads/'));
+  const fs = require('node:fs');
+  if (fs.existsSync(uploadPath)) fs.unlinkSync(uploadPath);
 });
 
 it('broadcasts text to the same room, isolates other rooms, and persists it', async () => {
