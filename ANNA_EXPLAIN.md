@@ -4,8 +4,8 @@
 
 1. The Login page sends the email and password to `ApiService`.
 2. Express finds the account by normalized email in MongoDB.
-3. `bcryptjs` checks the password against the stored hash.
-4. The server returns the user without the password hash.
+3. Express compares the entered password with the stored password string.
+4. The server returns the user without the password.
 5. `SessionService` stores the user ID, name, role, and age as `currentUser` in localStorage.
 6. Logout clears `currentUser` and disconnects Socket.IO.
 
@@ -25,9 +25,9 @@ When a user joins, the server checks the group and channel, joins the room, send
 
 1. The user selects a JPEG, PNG, GIF, or WebP image.
 2. ChatRoomPage sends it to `ApiService` with the group and channel IDs.
-3. Express uses Multer to receive the upload.
-4. The server checks the user's channel access and the image size/type.
-5. The image file is saved under `server/uploads`; its URL and message details are stored in MongoDB.
+3. The browser reads the image as a data URL and sends it as a JSON string.
+4. Express checks the user's channel access, declared image type, and decoded size.
+5. MongoDB stores the data URL and message details as strings.
 6. Socket.IO sends the image message to the channel room.
 
 ## Guards
@@ -46,7 +46,7 @@ When a user joins, the server checks the group and channel, joins the room, send
 
 ## MongoDB Collections
 
-- `users`: account details, bcrypt password hash, DOB, and global role.
+- `users`: account details, password string, profile image data URL, DOB, and global role.
 - `groups`: group details, members, admins, and group bans.
 - `channels`: channels and the members allowed in each one.
 - `requests`: group, membership, channel, report, ban, and deletion requests.
@@ -73,13 +73,13 @@ REST and Socket.IO use a numeric user ID supplied by the browser and looked up i
 
 ## Questions the Professor May Ask
 
-1. **Why use bcryptjs?** It stores a hash instead of the original password; login checks the entered password against that hash.
+1. **How does password checking work here?** The course-scope server compares the entered string with the stored string; it is not secure password storage.
 2. **Why use `x-user-id`?** It follows the simple requester-ID approach from the earlier project, but the client can spoof the ID.
 3. **Why have both guards and server checks?** Guards guide navigation; Express must still protect every operation.
 4. **How is a Group Admin identified?** Their numeric ID is in that group's `adminIds` array.
 5. **How is a minimum age checked?** The application calculates age from DOB and checks it when joining and when an admin approves.
-6. **Why use MongoDB's driver directly?** Routes read and update the collections using the course database library, without Mongoose.
+6. **How does the server save data?** Routes use the native MongoDB driver to read and update collections.
 7. **How does a message remain after refresh?** The server inserts it into `chatMessages` before broadcasting; channel history reads it back.
 8. **What does a Socket.IO room do?** It sends channel events only to clients that joined that channel room.
-9. **How are image messages sent?** REST uploads and checks the image, MongoDB stores its message details, and Socket.IO broadcasts the URL.
+9. **How are images sent?** The browser turns the file into a data URL string, Express receives JSON, MongoDB stores the string, and Socket.IO broadcasts the message.
 10. **How are tests kept away from normal data?** The test runner uses the separate `betterchat_test` database and dedicated ports.

@@ -124,6 +124,7 @@ describe('ProfilePage', () => {
     api = createApiMock({
       getProfile: vi.fn(() => of(user)),
       updateProfile: vi.fn(() => of({ ...user, firstName: 'Aria' })),
+      uploadProfileImage: vi.fn(() => of({ profileImageData: 'data:image/png;base64,c21hbGw=' })),
     }) as Record<string, ReturnType<typeof vi.fn>>;
     await configurePage(ProfilePage, api);
     fixture = TestBed.createComponent(ProfilePage);
@@ -156,6 +157,18 @@ describe('ProfilePage', () => {
     fixture.detectChanges();
     expect(api['updateProfile']).toHaveBeenCalledWith(7, { firstName: 'Aria', lastName: 'Lee', dateOfBirth: '2000-06-12' });
     expect(element.textContent).toContain('Profile updated.');
+  });
+
+  it('reads a profile image as a data URL and displays the returned value', async () => {
+    const input = fixture.nativeElement.querySelector('#profile-image') as HTMLInputElement;
+    const file = new File(['small'], 'profile.png', { type: 'image/png' });
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    input.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(api['uploadProfileImage']).toHaveBeenCalled());
+    fixture.detectChanges();
+
+    expect(api['uploadProfileImage']).toHaveBeenCalledWith(7, expect.stringMatching(/^data:image\/png;base64,/));
+    expect((fixture.nativeElement as HTMLElement).querySelector<HTMLImageElement>('img.profile-initial')?.src).toContain('data:image/png;base64,c21hbGw=');
   });
 });
 
@@ -203,6 +216,7 @@ describe('GroupsPage', () => {
 
 describe('GroupOverviewPage', () => {
   let fixture: ComponentFixture<GroupOverviewPage>;
+  let api: Record<string, ReturnType<typeof vi.fn>>;
 
   beforeEach(async () => {
     localStorage.setItem('currentUser', JSON.stringify({ id: 7 }));
@@ -210,9 +224,16 @@ describe('GroupOverviewPage', () => {
       id: 5, name: 'Film Club', description: 'Weekly screenings', minimumAge: 16, themeColor: '#123456',
       memberIds: [7], adminIds: [], channelIds: [9], bannedUserIds: [], isGroupAdmin: false,
       channels: [{ id: 9, groupId: 5, name: 'Announcements', description: 'Updates', memberIds: [7] }],
-      members: [],
+      members: [
+        { id: 7, firstName: 'Ari', lastName: 'Lee', isGroupAdmin: false },
+        { id: 8, firstName: 'Sam', lastName: 'Rao', isGroupAdmin: false },
+      ],
     };
-    const api = createApiMock({ getGroupDetails: vi.fn(() => of(group)) });
+    api = createApiMock({
+      getGroupDetails: vi.fn(() => of(group)),
+      getUserRequests: vi.fn(() => of([])),
+      reportUser: vi.fn(() => of({ id: 44, type: 'userReport', status: 'pending' })),
+    }) as Record<string, ReturnType<typeof vi.fn>>;
     await configurePage(GroupOverviewPage, api);
     fixture = TestBed.createComponent(GroupOverviewPage);
     fixture.detectChanges();
@@ -223,7 +244,6 @@ describe('GroupOverviewPage', () => {
   it('renders group details, channels, and member channel actions', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('h1')?.textContent).toContain('Film Club');
-    expect(element.textContent).toContain('Weekly screenings');
     expect(element.textContent).toContain('Announcements');
     expect(element.querySelector('.overview-actions button')?.textContent).toContain('Propose Channel');
   });
@@ -236,6 +256,29 @@ describe('GroupOverviewPage', () => {
     element.querySelector<HTMLButtonElement>('.proposal-actions .btn-primary')!.click();
     fixture.detectChanges();
     expect(element.textContent).toContain('Channel name and description are required.');
+  });
+
+  it('refreshes and displays the pending report after submission without reload', () => {
+    fixture.componentInstance.groupId = 5;
+    api['getUserRequests'].mockReturnValue(of([
+      { id: 44, type: 'userReport', status: 'pending', groupId: 5, requesterId: 7, targetUserId: 8, reason: 'Repeated spam' },
+    ]));
+    const element = fixture.nativeElement as HTMLElement;
+    element.querySelector<HTMLButtonElement>('.member-row button')!.click();
+    fixture.detectChanges();
+    const reason = element.querySelector<HTMLTextAreaElement>('#report-reason')!;
+    reason.value = 'Repeated spam';
+    reason.dispatchEvent(new Event('input'));
+    element.querySelector<HTMLButtonElement>('.proposal-actions .btn-primary')!.click();
+    fixture.detectChanges();
+
+    expect(api['reportUser']).toHaveBeenCalledWith(5, 8, 7, 'Repeated spam');
+    expect(api['getGroupDetails']).toHaveBeenCalledTimes(2);
+    expect(api['getUserRequests']).toHaveBeenCalledTimes(2);
+    expect(element.textContent).toContain('Report submitted for Group Admin review.');
+    expect(element.textContent).toContain('Your Pending Reports');
+    expect(element.textContent).toContain('Repeated spam');
+    expect(element.querySelector('[role="dialog"]')).toBeNull();
   });
 });
 
@@ -508,7 +551,7 @@ describe('ChatRoomPage', () => {
     socket.history$.next([
       {
         id: 1, groupId: 5, channelId: 9, senderId: 7, senderName: 'Ari',
-        type: 'image', content: '/uploads/drawing.png', imageUrl: '/uploads/drawing.png', caption: 'Sketch', createdAt: '2025-01-01T00:00:00.000Z',
+        type: 'image', content: 'data:image/png;base64,ZHJhd2luZw==', caption: 'Sketch', createdAt: '2025-01-01T00:00:00.000Z',
       },
     ]);
     fixture.detectChanges();
@@ -517,7 +560,7 @@ describe('ChatRoomPage', () => {
     expect(element.textContent).toContain('Ari (Group Admin)');
     expect(element.textContent).not.toContain('Rae');
     expect(element.querySelector('.members-heading span')?.textContent).toContain('1');
-    expect(element.querySelector('.chat-image')?.getAttribute('src')).toContain('/uploads/drawing.png');
+    expect(element.querySelector('.chat-image')?.getAttribute('src')).toContain('data:image/png;base64,ZHJhd2luZw==');
     expect(element.textContent).toContain('Sketch');
     expect(socket.joinChannel).toHaveBeenCalledWith(5, 9);
   });

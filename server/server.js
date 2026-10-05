@@ -1,41 +1,30 @@
 const express = require('express');
 const cors = require('cors');
 const http = require('http');
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-const multer = require('multer');
 const { connectToMongoDB, getMongoDatabase } = require('./mongodb');
 const { createIdentifyRequester } = require('./auth');
-const { hashPassword, verifyPassword } = require('./passwords');
 const { createChatSocketServer, initializeChatMessages, roomName } = require('./chat-socket');
 const { initializeMongoStore } = require('./mongo-store');
 
 const app = express();
 const httpServer = http.createServer(app);
 const PORT = Number(process.env.PORT || 3000);
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
-const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 let chatIo;
 
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, callback) => callback(null, UPLOADS_DIR),
-    filename: (_req, _file, callback) => callback(null, `${crypto.randomUUID()}.upload`),
-  }),
-  limits: { fileSize: MAX_IMAGE_SIZE },
-  fileFilter: (_req, file, callback) => {
-    callback(null, Object.hasOwn(IMAGE_EXTENSIONS, file.mimetype));
-  },
-});
-
 app.use(cors());
-app.use(express.json());
-app.use('/uploads', express.static(UPLOADS_DIR, { fallthrough: false }));
+app.use(express.json({ limit: '8mb' }));
 app.use('/api', createIdentifyRequester({ getDatabase: getMongoDatabase }));
+
+function getImageMimeType(imageData) {
+  const match = typeof imageData === 'string'
+    ? imageData.match(/^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/)
+    : null;
+  if (!match || !IMAGE_TYPES.includes(match[1])) return null;
+  if (Buffer.from(match[2], 'base64').length > MAX_IMAGE_SIZE) return null;
+  return match[1];
+}
 
 function ensureDateOfBirth(user) {
   if (!user) return null;
@@ -117,33 +106,18 @@ async function addAuditLog(action, actorUserId, targetType, targetId, details) {
   });
 }
 
-function parseImageUpload(req, res, next) {
-  upload.single('image')(req, res, (error) => {
-    if (!error) return next();
-    if (req.file?.path) fs.promises.unlink(req.file.path).catch(() => undefined);
-    if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
-      return res.status(413).json({ message: 'Image must be smaller than 5 MB.' });
-    }
-    return res.status(400).json({ message: 'Only JPEG, PNG, GIF and WebP images are supported.' });
-  });
-}
-
-app.post('/api/chat/images', parseImageUpload, async (req, res) => {
+app.post('/api/chat/images', async (req, res) => {
   const requester = getRequester(req);
   const groupId = toId(req.body.groupId);
   const channelId = toId(req.body.channelId);
   const caption = String(req.body.caption || '').trim();
+  const imageData = req.body.imageData;
+  const mimeType = getImageMimeType(imageData);
 
   if (!requester) return res.status(401).json({ message: 'Requester is required.' });
-  if (Number.isNaN(groupId) || Number.isNaN(channelId)) {
-    if (req.file?.path) await fs.promises.unlink(req.file.path).catch(() => undefined);
-    return res.status(400).json({ message: 'Invalid group or channel.' });
-  }
-  if (!req.file) return res.status(400).json({ message: 'Please select a JPEG, PNG, GIF or WebP image.' });
-  if (caption.length > 500) {
-    await fs.promises.unlink(req.file.path).catch(() => undefined);
-    return res.status(400).json({ message: 'Image captions must be 500 characters or fewer.' });
-  }
+  if (Number.isNaN(groupId) || Number.isNaN(channelId)) return res.status(400).json({ message: 'Invalid group or channel.' });
+  if (!mimeType) return res.status(400).json({ message: 'Choose a supported image smaller than 5 MB.' });
+  if (caption.length > 500) return res.status(400).json({ message: 'Image captions must be 500 characters or fewer.' });
 
   const database = getMongoDatabase();
   const [group, channel] = await Promise.all([
@@ -152,41 +126,38 @@ app.post('/api/chat/images', parseImageUpload, async (req, res) => {
   ]);
   const authorized = group && channel && !requester.banned && !(group.bannedUserIds || []).includes(requester.id)
     && (group.memberIds || []).includes(requester.id) && (channel.memberIds || []).includes(requester.id);
-  if (!authorized) {
-    await fs.promises.unlink(req.file.path).catch(() => undefined);
-    return res.status(403).json({ message: 'You are not allowed to upload to this channel.' });
-  }
+  if (!authorized) return res.status(403).json({ message: 'You are not allowed to upload to this channel.' });
 
-  const mimeType = req.file.mimetype;
-  const filename = `${crypto.randomUUID()}.${IMAGE_EXTENSIONS[mimeType]}`;
-  const finalPath = path.join(UPLOADS_DIR, filename);
-  await fs.promises.rename(req.file.path, finalPath);
+  const collection = getMongoDatabase().collection('chatMessages');
+  const latest = await collection.findOne({}, { sort: { id: -1 }, projection: { id: 1 } });
+  const message = {
+    id: Number(latest?.id || 0) + 1,
+    groupId,
+    channelId,
+    senderId: requester.id,
+    senderName: `${requester.firstName} ${requester.lastName}`.trim(),
+    senderProfileImageData: requester.profileImageData,
+    type: 'image',
+    content: imageData,
+    caption,
+    mimeType,
+    createdAt: new Date().toISOString(),
+  };
+  await collection.insertOne(message);
+  const publicMessage = { ...message };
+  delete publicMessage._id;
+  chatIo.to(roomName(groupId, channelId)).emit('chat-message', publicMessage);
+  return res.status(201).json(publicMessage);
+});
 
-  try {
-    const collection = getMongoDatabase().collection('chatMessages');
-    const latest = await collection.findOne({}, { sort: { id: -1 }, projection: { id: 1 } });
-    const message = {
-      id: Number(latest?.id || 0) + 1,
-      groupId,
-      channelId,
-      senderId: requester.id,
-      senderName: `${requester.firstName} ${requester.lastName}`.trim(),
-      type: 'image',
-      content: `/uploads/${filename}`,
-      imageUrl: `/uploads/${filename}`,
-      caption,
-      mimeType,
-      createdAt: new Date().toISOString(),
-    };
-    await collection.insertOne(message);
-    const publicMessage = { ...message };
-    delete publicMessage._id;
-    chatIo.to(roomName(groupId, channelId)).emit('chat-message', publicMessage);
-    return res.status(201).json(publicMessage);
-  } catch (error) {
-    await fs.promises.unlink(finalPath).catch(() => undefined);
-    throw error;
-  }
+app.put('/api/users/:userId/profile-image', async (req, res) => {
+  const requester = getRequester(req);
+  const userId = toId(req.params.userId);
+  const imageData = req.body.imageData;
+  if (!requester || requester.id !== userId) return res.status(403).json({ message: 'Private profile image access required.' });
+  if (!getImageMimeType(imageData)) return res.status(400).json({ message: 'Choose a supported image smaller than 5 MB.' });
+  await getMongoDatabase().collection('users').updateOne({ id: userId }, { $set: { profileImageData: imageData } });
+  return res.json({ profileImageData: imageData });
 });
 
 app.get('/api/test', (req, res) => {
@@ -205,7 +176,7 @@ app.post('/api/login', async (req, res) => {
 
   const user = ensureDateOfBirth(await getMongoDatabase().collection('users').findOne({ email }));
 
-  if (!user || user.banned || !await verifyPassword(password, user.password)) {
+  if (!user || user.banned || user.password !== password) {
     return res.status(401).json({ message: 'Invalid email or password.' });
   }
 
@@ -245,7 +216,7 @@ app.post('/api/register', async (req, res) => {
   const user = {
     id: await nextId('users'),
     email,
-    password: await hashPassword(password),
+    password,
     firstName,
     lastName,
     dateOfBirth,
@@ -283,7 +254,7 @@ app.put('/api/users/:userId/profile', async (req, res) => {
   if (!isValidText(firstName, 1, 80) || !isValidText(lastName, 1, 80) || !isValidDateOfBirth(dateOfBirth) || (req.body.password !== undefined && !password)) return res.status(400).json({ message: 'Enter valid profile details.' });
   user.firstName = firstName; user.lastName = lastName; user.dateOfBirth = dateOfBirth; delete user.age;
   const update = { firstName, lastName, dateOfBirth };
-  if (password !== undefined) update.password = await hashPassword(password);
+  if (password !== undefined) update.password = password;
   Object.assign(user, update);
   await users.updateOne({ id: userId }, { $set: update, $unset: { age: '' } });
   await addAuditLog('profile_updated', requester.id, 'user', user.id, {});
@@ -380,6 +351,7 @@ app.get('/api/groups/:groupId', async (req, res) => {
           email: user.email,
           firstName: user.firstName,
           lastName: user.lastName,
+          profileImageData: user.profileImageData,
           dateOfBirth: user.dateOfBirth,
           role: user.role,
           banned: user.banned,
@@ -1573,6 +1545,7 @@ app.use((req, res) => {
 app.use((error, req, res, next) => {
   console.error(`[api] ${error.message}`);
   if (res.headersSent) return next(error);
+  if (error.status === 413) return res.status(413).json({ message: 'JSON request body is too large.' });
   res.status(error.code === 11000 ? 409 : 500).json({
     message: error.code === 11000 ? 'The submitted data conflicts with an existing record.' : 'An unexpected server error occurred.',
   });

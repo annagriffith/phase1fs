@@ -20,10 +20,12 @@ import { Subscription } from 'rxjs';
             <div *ngIf="messages().length === 0" class="empty-chat"><strong>No messages yet</strong><span>Start the conversation with your channel.</span></div>
             <p *ngFor="let message of messages()" [class.notification]="message.kind === 'notification'">
               <ng-container *ngIf="message.kind === 'message'; else notificationMessage">
+                <img *ngIf="message.senderProfileImageData" class="message-avatar" [src]="message.senderProfileImageData" [alt]="message.senderName + ' profile image'" />
+                <span *ngIf="!message.senderProfileImageData" class="message-avatar-fallback">{{ message.senderName?.charAt(0) }}</span>
                 <b>{{ message.senderName }}</b><span *ngIf="message.isAdmin" class="admin-badge">Group Admin</span>
                 <small class="message-time">{{ message.createdAt | date:'shortTime' }}</small>
                 <ng-container *ngIf="message.type === 'image'; else textContent">
-                  <img *ngIf="!message.imageFailed" class="chat-image" [src]="imageUrl(message.imageUrl || message.content)" [alt]="message.caption || 'Shared image'" (error)="markImageFailed(message)" />
+                  <img *ngIf="!message.imageFailed" class="chat-image" [src]="message.content" [alt]="message.caption || 'Shared image'" (error)="markImageFailed(message)" />
                   <span *ngIf="message.imageFailed" class="image-fallback">Image unavailable</span>
                   <span *ngIf="message.caption" class="image-caption">{{ message.caption }}</span>
                 </ng-container>
@@ -121,6 +123,7 @@ import { Subscription } from 'rxjs';
     }
 
     .message-time { margin-left: 8px; color: var(--grey); font-size: 11px; }
+    .message-avatar, .message-avatar-fallback { width: 24px; height: 24px; display: inline-flex; vertical-align: middle; align-items: center; justify-content: center; margin-right: 7px; border-radius: 50%; object-fit: cover; background: var(--orange-soft); color: var(--primary-orange); font-size: 11px; font-weight: 700; }
     .chat-error { margin: 0; padding: 8px 20px; color: #7F1D1D; background: var(--danger-light); font-size: 12px; }
     .typing-indicator { margin: 0; padding: 4px 20px; color: var(--grey); font-size: 12px; font-style: italic; }
 
@@ -247,9 +250,9 @@ export class ChatRoomPage implements OnInit, OnDestroy {
   groupName = signal('Loading group...');
   channelName = signal('Loading channel...');
   themeColor = signal('#F97316');
-  users = signal<{ id: number; firstName: string; isGroupAdmin: boolean }[]>([]);
+  users = signal<{ id: number; firstName: string; isGroupAdmin: boolean; profileImageData?: string }[]>([]);
   typingUsers = signal<string[]>([]);
-  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; content: string; createdAt?: string; isAdmin?: boolean; type?: 'text' | 'image'; imageUrl?: string; caption?: string; imageFailed?: boolean }[]>([]);
+  messages = signal<{ kind: 'message' | 'notification'; senderName?: string; senderProfileImageData?: string; content: string; createdAt?: string; isAdmin?: boolean; type?: 'text' | 'image'; caption?: string; imageFailed?: boolean }[]>([]);
   errorMessage = signal('');
   channelJoined = signal(false);
   draftMessage = '';
@@ -364,10 +367,15 @@ export class ChatRoomPage implements OnInit, OnDestroy {
     if (!storedUser || !this.currentUserId || !this.channelJoined()) return;
     this.clearTypingStatus();
     if (this.selectedImage) {
-      this.api.uploadChatImage(this.currentGroupId, this.currentChannelId, this.currentUserId, this.selectedImage, text).subscribe({
-        next: () => { this.clearSelectedImage(); this.draftMessage = ''; this.errorMessage.set(''); },
-        error: (error) => this.errorMessage.set(error?.error?.message || 'Image upload failed.'),
-      });
+      const reader = new FileReader();
+      reader.onload = () => {
+        this.api.uploadChatImage(this.currentGroupId, this.currentChannelId, this.currentUserId, String(reader.result || ''), text).subscribe({
+          next: () => { this.clearSelectedImage(); this.draftMessage = ''; this.errorMessage.set(''); },
+          error: (error) => this.errorMessage.set(error?.error?.message || 'Image could not be sent.'),
+        });
+      };
+      reader.onerror = () => this.errorMessage.set('Could not read the selected image.');
+      reader.readAsDataURL(this.selectedImage);
       return;
     }
     if (!text || text.length > 1000) {
@@ -424,12 +432,6 @@ export class ChatRoomPage implements OnInit, OnDestroy {
     this.selectedImage = null;
   }
 
-  imageUrl(url: string): string {
-    if (url.startsWith('http')) return url;
-    const apiPort = typeof window !== 'undefined' && window.location.port === '4201' ? 3100 : 3000;
-    return `http://localhost:${apiPort}${url}`;
-  }
-
   markImageFailed(message: { imageFailed?: boolean }): void {
     message.imageFailed = true;
   }
@@ -438,15 +440,15 @@ export class ChatRoomPage implements OnInit, OnDestroy {
     return !!message && message.groupId === this.currentGroupId && message.channelId === this.currentChannelId;
   }
 
-  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; content: string; createdAt: string; isAdmin: boolean; type: 'text' | 'image'; imageUrl?: string; caption?: string } {
+  private toMessageEntry(message: ChatMessage): { kind: 'message'; senderName: string; senderProfileImageData?: string; content: string; createdAt: string; isAdmin: boolean; type: 'text' | 'image'; caption?: string } {
     return {
       kind: 'message',
       senderName: message.senderName,
+      senderProfileImageData: message.senderProfileImageData,
       content: message.content,
       createdAt: message.createdAt,
       isAdmin: this.users().some((user) => user.id === message.senderId && user.isGroupAdmin),
       type: message.type,
-      imageUrl: message.imageUrl,
       caption: message.caption,
     };
   }

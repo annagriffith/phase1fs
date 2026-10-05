@@ -8,6 +8,7 @@ export interface User {
   age?: number;
   role: 'user' | 'superAdmin';
   banned: boolean;
+  profileImageData?: string;
 }
 
 export interface CurrentUser {

@@ -216,6 +216,7 @@ function createChatSocketServer(httpServer, { getDatabase }) {
         channelId: activeChannel.channelId,
         senderId: user.id,
         senderName: `${user.firstName} ${user.lastName}`.trim(),
+        senderProfileImageData: user.profileImageData,
         type: 'text',
         content,
         createdAt: new Date().toISOString(),

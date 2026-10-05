@@ -10,9 +10,9 @@ export interface ChatMessage {
   channelId: number;
   senderId: number;
   senderName: string;
+  senderProfileImageData?: string;
   type: 'text' | 'image';
   content: string;
-  imageUrl?: string;
   caption?: string;
   createdAt: string;
 }

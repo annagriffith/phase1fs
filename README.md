@@ -9,9 +9,9 @@ Better Chat is a full-stack group and channel chat application for 3813ICT. User
 - MongoDB using the native Node.js driver
 - Socket.IO real-time chat
 
-The application includes text and chat-image messages, group and channel requests, role-based administration, and MongoDB persistence. Mongoose is not used.
+The application includes text and chat-image messages, group and channel requests, role-based administration, and MongoDB persistence.
 
-Registration and password changes store bcryptjs hashes; login compares the entered password with the hash. The browser stores the current user's numeric ID, display name, role, and age. REST requests send the ID in `x-user-id`; Socket.IO sends it in its handshake. Express looks up the user and checks current permissions in MongoDB. A client-supplied ID identifies a requester but does not prove who controls the browser.
+Registration and password changes store the entered password string; login compares it with the stored string for this course-scope project. The browser stores the current user's numeric ID, display name, role, and age. REST requests send the ID in `x-user-id`; Socket.IO sends it in its handshake. Express looks up the user and checks current permissions in MongoDB. A client-supplied ID identifies a requester but does not prove who controls the browser.
 
 ## Run
 

@@ -2,9 +2,9 @@
 
 ## Current Status
 
-Latest automated run: 39 frontend tests, 19 backend tests, and 5 Cypress workflows (63 total); `npm run test:all` passed.
+Latest automated run: 41 frontend tests, 20 backend tests, and 5 Cypress workflows (66 total); `npm run test:all` passed.
 
-The project uses Angular, Express, the official Node.js `mongodb` driver, Socket.IO, bcryptjs, and Multer for required chat-image uploads. Automated tests use the separate `betterchat_test` database. No Mongoose implementation is present. Super Admin accounts are existing database records and are not created automatically during application startup.
+The project uses Angular, Express, the official Node.js `mongodb` driver, and Socket.IO. Profile and chat images are represented as data URL strings sent in JSON and stored in MongoDB. Passwords are compared as plain strings for this course-scope implementation. Automated tests use the separate `betterchat_test` database. Super Admin accounts are existing database records and are not created automatically during application startup.
 
 Users can edit their name, date of birth, and password from Profile; email cannot be changed. Chat images use `POST /api/chat/images` and the existing Socket.IO room broadcast.
 
@@ -43,7 +43,7 @@ Users can edit their name, date of birth, and password from Profile; email canno
 | How does Socket.IO authorize a room? | `server/chat-socket.js` `join-channel` handler |
 | How are messages stored and broadcast? | `send-message` in `server/chat-socket.js` |
 | How are join/leave events implemented? | `user-joined`, `user-left`, `leaveActiveChannel` |
-| Why is image upload still present? | Required images remain working; the available course material did not show an alternative image transfer method, so the current Multer route was left unchanged pending course guidance. |
+| How are required images represented? | The browser reads an image as a data URL string; Express receives JSON and MongoDB stores the string with the image message/profile. |
 | What validation is client-side? | Angular form/page handlers and file selectors |
 | What validation is server-side? | Field, image MIME type, size, and permission checks in Express |
 | What automated tests exist? | Vitest frontend, Mocha/Chai backend and Socket.IO, Cypress browser workflows; see `TESTING.md` |
@@ -60,7 +60,7 @@ Users can edit their name, date of birth, and password from Profile; email canno
 | `server/mongodb.js` | connection functions | URI/database defaults and reusable driver client |
 | `server/mongo-store.js` | collection index initialization | Startup indexes |
 | `server/server.js` | startup and REST routes | validation, requester identity, role checks, uploads |
-| `server/server.js` | `parseImageUpload` | image MIME type and size checks |
+| `server/server.js` | image data URL validation | declared type and decoded size checks |
 | `server/chat-socket.js` | `createChatSocketServer` | room authorization, message persistence, events |
 | `src/app/services/api.service.ts` | API methods | REST contracts and requester headers |
 | `src/app/services/socket.service.ts` | SocketService | client connection, events, and observables |
@@ -77,7 +77,6 @@ Users can edit their name, date of birth, and password from Profile; email canno
 
 - [x] Angular application builds
 - [x] MongoDB persistence uses the official driver
-- [x] No Mongoose
 - [x] Login and guards exist
 - [x] Server-side authorization exists
 - [x] Socket.IO text chat works

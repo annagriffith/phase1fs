@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Group } from '../../models/group';
 import { Channel } from '../../models/channel';
+import { AppRequest } from '../../models/request';
 import { ApiService } from '../../services/api.service';
 import { AuthenticatedShellComponent } from '../../authenticated-shell.component';
 
@@ -22,6 +23,11 @@ type GroupOverview = Group & {
       <a routerLink="/groups" class="back-link">Back to Groups</a>
 
       <p *ngIf="message()" class="alert alert-error">{{ message() }}</p>
+
+      <section *ngIf="pendingReports().length" class="pending-reports">
+        <h2>Your Pending Reports</h2>
+        <p *ngFor="let report of pendingReports()">Report for user {{ report.targetUserId }} is pending admin review: {{ report.reason }}</p>
+      </section>
 
       <div *ngIf="group() as g" class="overview-card card" [style.borderTopColor]="g.themeColor || 'var(--primary-orange)'">
         <div class="overview-header">
@@ -123,6 +129,9 @@ type GroupOverview = Group & {
       .channel-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--grey-lighter); }
       .members-section { margin-top: 20px; }
       .members-section h2 { margin: 0 0 10px; font-size: 16px; }
+      .pending-reports { margin: 0 0 16px; padding: 12px 16px; border-left: 3px solid var(--primary-orange); background: var(--bg-white); }
+      .pending-reports h2 { margin: 0 0 6px; font-size: 15px; }
+      .pending-reports p { margin: 4px 0; font-size: 13px; }
       .member-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--grey-lighter); }
       .member-actions { display: flex; gap: 8px; flex-wrap: wrap; }
       .muted-line { color: var(--grey); font-size: 13px; }
@@ -138,6 +147,7 @@ export class GroupOverviewPage implements OnInit {
   groupId = 0;
   currentUserId: number | null = null;
   group = signal<GroupOverview | null>(null);
+  pendingReports = signal<AppRequest[]>([]);
   message = signal('');
   channelModalOpen = signal(false);
   reportDialogOpen = signal(false);
@@ -170,6 +180,7 @@ export class GroupOverviewPage implements OnInit {
     }
 
     this.load();
+    this.loadPendingReports();
   }
 
   load(): void {
@@ -181,6 +192,15 @@ export class GroupOverviewPage implements OnInit {
       error: (error) => {
         this.message.set(error?.error?.message || 'Failed to load group.');
       },
+    });
+  }
+
+  loadPendingReports(): void {
+    if (!this.currentUserId) return;
+    this.api.getUserRequests(this.currentUserId).subscribe({
+      next: (requests) => this.pendingReports.set(requests.filter((request) =>
+        request.type === 'userReport' && request.groupId === this.groupId && request.status === 'pending',
+      )),
     });
   }
 
@@ -223,7 +243,7 @@ export class GroupOverviewPage implements OnInit {
       return;
     }
     this.api.reportUser(this.groupId, this.reportTargetUserId, this.currentUserId, reason).subscribe({
-      next: () => { this.cancelReportDialog(); this.message.set('Report submitted for Group Admin review.'); },
+      next: () => { this.cancelReportDialog(); this.load(); this.loadPendingReports(); this.message.set('Report submitted for Group Admin review.'); },
       error: (error) => { this.reportError.set(error?.error?.message || 'Failed to submit report.'); },
     });
   }

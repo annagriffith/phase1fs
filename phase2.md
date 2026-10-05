@@ -41,20 +41,18 @@ Versions below are taken from `package.json`.
 | --- | --- | --- |
 | Angular | `^22.0.0` | Standalone frontend application |
 | TypeScript | `~6.0.2` | Angular source language |
-| Express | `^5.2.1` | REST API and controlled image route |
+| Express | `^5.2.1` | REST API and JSON image data |
 | Node.js | Runtime; tested with the local Node installation | Backend runtime and Cypress isolation harness |
 | MongoDB driver | `^7.6.0` | Official Node.js driver for database access |
 | MongoDB | Local server at `mongodb://localhost:27017` | Persistent application data |
 | Socket.IO | `^4.8.3` | Real-time server rooms and events |
 | socket.io-client | `^4.8.3` | Angular real-time client |
-| bcryptjs | `^3.0.3` | Hash and check account passwords |
-| Multer | `^2.4.0` | Parse required chat-image uploads |
 | dotenv | `^18.0.3` | Optional `.env` configuration |
 | Vitest | `^4.1.11` | Angular test runner through the Angular unit-test builder |
 | Mocha / Chai | `^11.8.0` / `^4.5.0` | Backend and Socket.IO test runner/assertions |
 | Cypress | `^16.1.1` | Browser E2E for sequential user workflows |
 
-MongoDB access uses the official `mongodb` package. Mongoose is not used.
+MongoDB access uses the official `mongodb` package.
 
 ## 3. Architecture
 
@@ -69,21 +67,21 @@ MongoDB access uses the official `mongodb` package. Mongoose is not used.
             v
 +-----------------------+
 | Node.js + Express     |
-| REST routes, upload   |
+| REST routes, JSON     |
 | validation and auth   |
 +-----------+-----------+
             |
             v
 +-----------------------+       +-------------------------+
-| MongoDB betterchat   |       | server/uploads/        |
-| users, groups,       |       | generated image files  |
-| requests, messages  |       +-------------------------+
+| MongoDB betterchat   |
+| users, groups,       |
+| requests, messages   |
 +-----------------------+
 ```
 
-Angular uses `ApiService` for REST calls and `SocketService` for Socket.IO. Express keeps the Phase 1 endpoint paths and response shapes where practical. MongoDB stores application records and image metadata. Uploaded image bytes remain in the controlled `server/uploads/` directory; only their generated URL and metadata are stored in MongoDB.
+Angular uses `ApiService` for REST calls and `SocketService` for Socket.IO. Express keeps the Phase 1 endpoint paths and response shapes where practical. The browser reads profile/chat image files as data URL strings and sends them in JSON; MongoDB stores those strings with user or message records.
 
-The server starts one HTTP server. Express handles REST and static `/uploads/...` requests, while Socket.IO is attached to the same HTTP server and uses channel rooms named `channel:<groupId>:<channelId>`.
+The server starts one HTTP server. Express handles REST requests, while Socket.IO is attached to the same HTTP server and uses channel rooms named `channel:<groupId>:<channelId>`.
 
 ## 4. Repository Structure
 
@@ -94,7 +92,6 @@ src/app/services/        API, session and Socket.IO services
 src/app/models/          User, group, channel, request and audit interfaces
 server/                  Express server and MongoDB-backed runtime modules
 server/data/data.json    Historical Phase 1 sample data; not used by the running application
-server/uploads/          Runtime-generated image files, ignored by Git
 cypress/                 Cypress sequential browser workflow specs
 test/                    Mocha backend tests; Cypress browser workflows
 cypress.config.cjs       Cypress browser-run configuration
@@ -133,7 +130,7 @@ The Angular application uses standalone components and route configuration in `s
 | roleGuard | `src/app/auth.guard.ts` | Checks required route roles |
 | groupAdminGuard | `src/app/auth.guard.ts` | Checks group-specific `adminIds` through the API |
 
-Signals hold page state such as messages, groups, errors, loading, and pending counts. Derived dashboard, group, request, and audit values are calculated by methods that read those Signals; this project does not currently use Angular `computed()`. The chat page uses `Subscription` cleanup in `ngOnDestroy` and disconnects its socket when leaving.
+Signals hold page state such as messages, groups, errors, loading, and pending counts. Page methods calculate derived dashboard, group, request, and audit values from that state. The chat page uses `Subscription` cleanup in `ngOnDestroy` and disconnects its socket when leaving.
 
 ### Routes
 
@@ -183,11 +180,12 @@ Purpose: user accounts and authentication/profile data.
 | --- | --- | --- |
 | `id` | number | Preserved Phase 1 numeric ID; unique |
 | `email` | string | Lowercase login email; unique |
-| `password` | string | bcryptjs hash checked during login; raw passwords are not stored |
+| `password` | string | Password string compared during login for this course-scope project |
 | `firstName`, `lastName` | string | Profile/display fields |
 | `dateOfBirth` | string (`YYYY-MM-DD`) | Canonical birth date; current age is derived for age restrictions |
 | `role` | string | `user` or `superAdmin` |
 | `banned` | boolean | Global banned flag |
+| `profileImageData` | string, optional | Browser data URL for the user's profile image |
 
 Indexes: unique `id`, unique `email`, and a partial unique `role` index allowing only one document with `role: "superAdmin"`.
 
@@ -231,11 +229,10 @@ Purpose: persistent text and image message metadata.
 | `groupId`, `channelId` | number | Numeric relationship IDs |
 | `senderId` | number | User ID looked up by the server from the Socket.IO handshake |
 | `senderName` | string | Server-derived display name |
+| `senderProfileImageData` | string, optional | Sender's profile image data URL |
 | `type` | string | `text` or `image` |
-| `content` | string | Text content or image URL |
-| `imageUrl` | string | Present for image messages |
+| `content` | string | Text content or image data URL |
 | `caption` | string | Optional image caption |
-| `mimeType` | string | Present for image messages |
 | `createdAt` | string | ISO timestamp |
 
 Indexes: unique `id`, and `{ groupId, channelId, createdAt }` for channel history.
@@ -250,8 +247,7 @@ Representative image document:
   "senderId": 3,
   "senderName": "Example Member",
   "type": "image",
-  "content": "/uploads/generated-file.png",
-  "imageUrl": "/uploads/generated-file.png",
+  "content": "data:image/png;base64,...",
   "caption": "Example image",
   "mimeType": "image/png",
   "createdAt": "2026-09-24T00:00:00.000Z"
@@ -320,12 +316,12 @@ Protected requests send the numeric requester ID in the `x-user-id` header, foll
 | GET | `/api/admin/users` | Super Admin | List users and memberships |
 | GET | `/api/admin/audit-logs` | Super Admin | List audit logs |
 | GET | `/api/admin/banned-emails` | Super Admin | List blocked emails |
-| POST | `/api/chat/images` | Authorized channel member | Upload and broadcast an image message |
-| GET | `/uploads/:generatedFilename` | Public static file route | Serve a generated uploaded image |
+| PUT | `/api/users/:userId/profile-image` | Same user | Save a profile image data URL |
+| POST | `/api/chat/images` | Authorized channel member | Save and broadcast a chat image data URL |
 
 ### Request and response conventions
 
-JSON mutation bodies use the fields shown by the route purpose. Group requests use `proposedName`, `description`, `minimumAge`, `themeColor`, and optional `message`. Channel mutations use `name` and `description`. Moderation/rejection requests use `reason` or `rejectionReason` as appropriate. Chat image uploads use multipart fields `image`, `groupId`, `channelId`, and optional `caption`.
+JSON mutation bodies use the fields shown by the route purpose. Group requests use `proposedName`, `description`, `minimumAge`, `themeColor`, and optional `message`. Channel mutations use `name` and `description`. Moderation/rejection requests use `reason` or `rejectionReason` as appropriate. Profile image requests use `{ imageData }`; chat image requests use `{ imageData, groupId, channelId, caption }`.
 
 The table below records the important request/response details for account, group, channel, and image workflows. The endpoint inventory above remains the route list for the remaining request/review and administration operations.
 
@@ -367,21 +363,22 @@ The table below records the important request/response details for account, grou
 | `POST /api/admin/delete-user-requests/:requestId/approve` | Super Admin | `requestId` path parameter; no body | `200` `{ message }`; permanently removes account and blocks its email | `401` missing requester; `403` not Super Admin; `400` Super Admin or sole-admin account; `404` missing pending request/target |
 | `POST /api/groups/:groupId/delete-requests` | Group Admin of that group | Optional JSON `{ message }` | `201` pending group-deletion request | `401` missing requester; `403` not group admin; `404` missing group; `409` duplicate pending request |
 | `POST /api/admin/delete-group-requests/:requestId/approve` | Super Admin | `requestId` path parameter; no body | `200` `{ message }`; deletes group and its channels | `401` missing requester; `403` not Super Admin; `404` missing pending request/group |
-| `POST /api/chat/images` | Existing requester ID in `x-user-id`; user must belong to group/channel and not be banned | Multipart `image`, `groupId`, `channelId`, optional `caption` | `201` image message document; broadcast as `chat-message` to the channel room | `400` invalid IDs/caption/image bytes/type; `401` missing/unknown ID; `403` not authorized; `413` over 5 MB |
+| `PUT /api/users/:userId/profile-image` | `x-user-id` header; header ID must match path ID | JSON `{ imageData }` | `200` `{ profileImageData }` | `400` unsupported data URL/type/size; `401` missing/unknown ID; `403` different ID |
+| `POST /api/chat/images` | Existing requester ID in `x-user-id`; user must belong to group/channel and not be banned | JSON `{ imageData, groupId, channelId, caption? }` | `201` image message document; broadcast as `chat-message` to the channel room | `400` invalid IDs/caption/data URL/type/size; `401` missing/unknown ID; `403` not authorized; `413` JSON body limit exceeded |
 
 For other routes, use the endpoint inventory and route handler in `server/server.js` for exact field and response details. `POST /api/groups` returns `405 Method Not Allowed` after authentication middleware runs.
 
 Normal success responses are `200`; creation responses are commonly `201`. Common errors are:
 
-- `400`: invalid IDs, blank/oversized fields, invalid age, invalid color, unsupported image, or malformed request.
+- `400`: invalid IDs, blank/oversized fields, invalid age, invalid color, unsupported image data URL, or malformed request.
 - `401`: requester ID header is missing, invalid, or refers to an unknown user.
 - `403`: the identified account is banned or lacks the required role, membership, or permission.
 - `404`: group, channel, user, request, or endpoint is missing.
 - `409`: duplicate email, duplicate pending request, or already-reviewed request.
-- `413`: image exceeds 5 MB.
+- `413`: JSON request body exceeds the configured 8 MB limit.
 - `500`: unexpected server/database failure; the browser receives a safe message.
 
-Examples include `Email is already registered.`, `User is below the minimum age for this group.`, `Group Admin access required.`, `The final group admin cannot be demoted.`, and `Image must be smaller than 5 MB.`
+Examples include `Email is already registered.`, `User is below the minimum age for this group.`, `Group Admin access required.`, `The final group admin cannot be demoted.`, and `Choose a supported image smaller than 5 MB.`
 
 ## 10. Socket.IO API
 
@@ -404,24 +401,20 @@ Socket.IO is attached to the same HTTP server as Express. The room format is `ch
 | `socket-error` | Server -> Client | `{ code, message }` | User-friendly socket error |
 | `disconnect` | Socket lifecycle | None | Server handles leave notification |
 
-The client supplies its numeric user ID as `socket.handshake.auth.userId`. The server looks up that ID in MongoDB before accepting the connection and stores the looked-up ID on the socket. Channel membership and bans are checked before joining, and message sender fields come from the looked-up database user rather than message payload fields. A successful join acknowledges `{ ok: true, groupId, channelId }`; a rejected join acknowledges `{ ok: false, error }` and emits `socket-error`. The server sends `channel-members` snapshots on room changes so the People here list shows connected users, not every user assigned to the channel. Text messages are validated and stored before `chat-message` is emitted. Image messages are uploaded through REST, stored, and emitted through the same `chat-message` room event. Users in unrelated rooms do not receive the event.
+The client supplies its numeric user ID as `socket.handshake.auth.userId`. The server looks up that ID in MongoDB before accepting the connection and stores the looked-up ID on the socket. Channel membership and bans are checked before joining, and message sender fields come from the looked-up database user rather than message payload fields. A successful join acknowledges `{ ok: true, groupId, channelId }`; a rejected join acknowledges `{ ok: false, error }` and emits `socket-error`. The server sends `channel-members` snapshots on room changes so the People here list shows connected users, not every user assigned to the channel. Text messages are validated and stored before `chat-message` is emitted. Image messages are sent through REST as data URL strings, stored in MongoDB, and emitted through the same `chat-message` room event. Users in unrelated rooms do not receive the event.
 
 After a membership removal, the server removes every matching identified socket from that room without disconnecting it, clears each active-channel state, then emits one `user-typing` event with `isTyping: false` and one `user-left` event to the remaining room members. Normal explicit leave and disconnect use the per-socket leave behavior.
 
 ## 11. Image Support
 
-1. Angular checks the selected file type and 5 MB size limit for chat images.
-2. `ApiService.uploadChatImage` sends multipart form data to `POST /api/chat/images`.
-3. Multer accepts JPEG, PNG, GIF, and WebP MIME types and writes a temporary generated filename under `server/uploads/`.
-4. The server validates IDs, caption, requester, group/channel membership, and ban rules.
-5. Multer writes the accepted file to `server/uploads/` with a generated filename; rejected temporary files are removed.
-6. MongoDB stores an `image` message document with the generated `/uploads/...` URL and metadata.
-7. Socket.IO broadcasts the completed message to the existing channel room.
-8. Angular resolves relative image URLs against the selected API origin, and renders bounded dimensions, alt text, caption support, and an unavailable-image fallback.
+1. Angular checks the selected file type and size, then the browser `FileReader` converts it to a data URL string.
+2. `ApiService` sends the string as JSON to the profile-image or chat-image route.
+3. Express checks the declared `image/...` type, decodes the base64 length, and enforces a 5 MB decoded limit.
+4. The route checks the user's identity and channel permissions where applicable.
+5. MongoDB stores the data URL directly on the user or image-message document.
+6. Socket.IO broadcasts chat image messages to the channel room.
 
-The assignment requires image messages, but the available professor materials do not demonstrate a file-transfer approach. The current Multer implementation has therefore been left in place pending course guidance rather than replaced with an unverified technique.
-
-The upload route exposes only `/uploads`, not the whole server directory. Failed uploads are deleted where practical. Runtime upload files are ignored by Git.
+This uses browser and Node.js built-in APIs, Express JSON parsing, and the existing MongoDB driver. The simple validation checks the data URL's declared type and decoded size; it does not inspect image bytes.
 
 ## 12. Validation and Error Handling
 
@@ -435,7 +428,7 @@ Express validates text, email, age, colors, IDs, request reasons, channel/group 
 
 ## 13. Authentication and Authorization
 
-Login finds the normalized email in MongoDB and uses bcryptjs to compare the submitted password with the stored hash. Registration and profile password changes hash passwords before storing them. Password hashes are omitted from API responses. `SessionService` stores only the user's numeric ID, display name, role, and derived age in localStorage; logout removes it and disconnects the chat socket.
+Login finds the normalized email in MongoDB and compares the submitted password string with the stored string. Registration and profile password changes store the supplied string directly. Password strings are omitted from API responses. This is the simple course-scope username/password implementation; it is not secure password storage. `SessionService` stores only the user's numeric ID, display name, role, and derived age in localStorage; logout removes it and disconnects the chat socket.
 
 For protected REST requests, `ApiService` sends the current numeric user ID in the `x-user-id` header. Express middleware loads that user from MongoDB, rejects missing or unknown IDs, rejects globally banned accounts, and attaches the database record to the request. Route handlers then check current server-side role, group admin lists, membership, bans, and profile ownership; browser-supplied role strings do not grant permissions. `GET /api/groups`, health, login, and registration are public.
 
@@ -456,7 +449,7 @@ User types text
   -> other authorized users receive chat-message
 ```
 
-When a user joins, the server checks access, joins the room, queries up to 100 messages from MongoDB, reverses them into chronological order, and emits `channel-history`. This history remains after Node restarts because message documents are persisted in MongoDB. Image messages follow the REST upload flow before using the same room broadcast.
+When a user joins, the server checks access, joins the room, queries up to 100 messages from MongoDB, reverses them into chronological order, and emits `channel-history`. This history remains after Node restarts because message documents are persisted in MongoDB. Image data URLs arrive through a JSON REST request before using the same room broadcast.
 
 ## 15. Testing
 
@@ -465,15 +458,15 @@ When a user joins, the server checks access, joins the room, queries up to 100 m
 | Angular frontend | `src/app/app.spec.ts` | App shell and router outlet |
 | Session service | `src/app/services/session.service.spec.ts` | Session storage and malformed-session cleanup |
 | Guards | `src/app/auth.guard.spec.ts` | Authentication and role redirects |
-| Angular component behavior | `src/app/frontend-pages.spec.ts` | TestBed DOM rendering/interactions for login, dashboard roles, profile, groups, requests, group administration, Super Admin, and chat; 39 frontend tests passed |
+| Angular component behavior | `src/app/frontend-pages.spec.ts` | TestBed DOM rendering/interactions for login, dashboard roles, profile/image, groups, requests, group administration, Super Admin, and chat; 41 frontend tests passed |
 | Session error interceptor | `src/app/services/session-error.interceptor.spec.ts` | Clears stale current-user state and disconnects chat after protected API `401` responses |
 | Registration behavior | `src/app/pages/register/register.page.spec.ts` | Required controls, validation, registration success/navigation, and duplicate-account errors |
-| Backend REST/MongoDB | `test/backend.test.js` | 19 Mocha/Chai integration cases: bcrypt registration/password checks, requester-ID lookup and database role checks, profile isolation and persisted updates, Groups GET/405, group-admin scope, membership approval/rejection state, channel CRUD/member access, already-connected socket revocation after channel removal, Super Admin group approval, age/bans, requests/audit, chat-image uploads, and Socket.IO persistence/isolation |
-| Image upload | `test/backend.test.js` | Invalid, oversized, unauthorized, valid metadata and file cleanup |
+| Backend REST/MongoDB | `test/backend.test.js` | 20 Mocha/Chai integration cases: registration/login/profile password strings, requester-ID and database role checks, profile/image persistence, Groups GET/405, group-admin scope, membership review, channel CRUD/member access, socket revocation, Super Admin approval, age/bans, requests/audit, and Socket.IO persistence/isolation |
+| Image data | `test/backend.test.js` | Profile and chat data URL validation, MongoDB persistence, permissions, and chat broadcast |
 | Socket.IO | `test/backend.test.js` | Missing/unknown handshake user-ID rejection, existing-user lookup, server-derived sender fields, room join, delivery, isolation, persistence, presence, and multi-socket revocation |
 | Cypress E2E | `cypress/e2e/workflows.cy.js` | 5 real-browser workflows: registration/auth/logout/route protection, profile/image decoding, group membership, channel creation, moderation, role authorization, mobile layout |
 
-Latest verified aggregate run: 39 frontend tests, 19 backend tests, and 5 Cypress workflows (63 automated tests total); `npm run test:all` passed.
+Latest verified aggregate run: 41 frontend tests, 20 backend tests, and 5 Cypress workflows (66 automated tests total); `npm run test:all` passed.
 
 Commands actually configured in `package.json`:
 
@@ -539,7 +532,7 @@ The application starts with the existing MongoDB data configured by `MONGODB_DB`
 | Moderation | Reports, permanent group bans, account deletion requests |
 | Persistence | MongoDB collections and official driver; JSON retained as backup/reference |
 | Text chat | Socket.IO rooms, validation, MongoDB history, join/leave events |
-| Images | Validated multipart chat-image messages, local generated files, MongoDB metadata, and room broadcast |
+| Images | Data URL strings sent as JSON, stored in MongoDB, and broadcast through the channel room |
 | Validation | Angular UX checks plus authoritative server checks |
 | Automated tests | Angular/Vitest, Mocha/Chai backend integration including concurrent Socket.IO clients, and Cypress browser workflows |
 
@@ -590,7 +583,7 @@ Mobile viewport captures (390 x 844) also verify no document-level horizontal ov
 | --- | --- | --- |
 | Persistence | Server-side JSON in Phase 1 | MongoDB in Phase 2 |
 | Chat | Prototype/local interface | Socket.IO rooms, persistent text history, presence events |
-| Images | Not implemented | Validated image messages and controlled local upload storage |
+| Images | Not implemented | Profile and chat images represented as data URL strings in MongoDB |
 | Validation | Basic workflow checks | Client and server validation with safe error responses |
 | Testing | Basic Angular tests | Angular/Vitest, Mocha/Chai concurrent Socket.IO integration, and Cypress browser workflows |
 | UI | Initial Angular interface | Responsive, accessible navigation and chat polish |
@@ -598,9 +591,9 @@ Mobile viewport captures (390 x 844) also verify no document-level horizontal ov
 ## 21. Implementation Notes
 
 - Server-side authorization is used for REST and Socket.IO access.
-- Input lengths, IDs, ages, colors, reasons, captions, and messages are bounded.
+- Input lengths, IDs, ages, colors, reasons, captions, messages, and decoded image sizes are bounded.
 - Email uniqueness is enforced in application logic and by a MongoDB unique index.
-- Image uploads check the declared MIME type and size, use generated filenames, and are served from the uploads route.
+- Image data is sent as strings in JSON and stored directly in MongoDB.
 - MongoDB indexes support unique IDs, email uniqueness, request lookups, audit ordering, channel lookup, and message history.
 - Internal failures are logged on the server and replaced with safe browser messages.
 - Socket.IO users cannot join arbitrary rooms without membership and ban checks.
@@ -610,8 +603,7 @@ Mobile viewport captures (390 x 844) also verify no document-level horizontal ov
 - The minimal current-user record (ID, display name, role, and age) is stored in browser localStorage for guards and UI state; localStorage contents can be changed by the browser user and do not prove identity.
 - The REST and Socket.IO requester IDs are supplied by the client and are not cryptographic proof of identity. The server looks up the user and still checks roles and membership.
 - Chat history loads the latest 100 messages; pagination is not implemented.
-- Uploaded files use local server disk storage, so a multi-server deployment would need shared/object storage.
-- Relative image URLs use the local API origin selected for the frontend (port 3000 normally, 3100 in the isolated E2E setup).
+- Images are stored as base64 data URL strings in MongoDB, which increases document size compared with storing separate image files.
 - The Socket.IO CORS setting is permissive for local development.
-- Image uploads use the browser-declared MIME type and size; the server does not inspect image bytes.
+- Image validation checks the declared data URL type and decoded byte size; the server does not inspect image signatures.
 - E2E tests use real browser interactions for registration/authentication, profile editing, chat images, group membership/admin actions, moderation, two-user chat, typing, and persistence. Backend integration tests additionally cover upload validation and REST/socket authorization cases.
